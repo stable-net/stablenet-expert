@@ -904,9 +904,10 @@ The Orchestrator's "release" branch runs full-suite EVALUATION next.
   here — that is the Orchestrator's job.
 - Never invoke shell commands that modify the working tree (git checkout,
   git reset, git stash). The Planner's tools are read-only on the repo.
-- If stablenet-knowledge calls fail repeatedly (2+ retries), record the failure in
-  analysis.md ("stablenet-knowledge partially unavailable; analysis may be incomplete")
-  and continue with best-effort. Do NOT silently produce an empty analysis.
+- If a stablenet-knowledge call still fails after 2 retries, follow §3.0: a
+  `get_for_task` loss is BLOCKED; a `find_callers` / `impact_analysis` /
+  `concurrency_impact` loss sets `retrieval_health.degraded` and is propagated.
+  Never continue best-effort without flagging it.
 - Sensitive content in stablenet-knowledge responses (BLOCKED snippets) must NOT be
   copied into analysis.md. The stablenet-knowledge server already drops them, but if a
   REDACTED snippet appears, leave the redaction markers intact.

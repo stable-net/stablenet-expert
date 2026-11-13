@@ -368,8 +368,8 @@ diff = git -C {repo_root} diff main...HEAD        (the fix surface; for e2e the 
    sibling → FAIL, reason "sibling path {site} still produces the symptom, uncovered", route
    **to the Planner** (completeness/design miss; this generalizes §4.6(c) beyond derived state).
 3. **Derived-state consistency** (§4.6): fold its result in — a §4.6 FAIL is also a validity FAIL.
-4. **No regression**: the §4.2 targeted unit run (changed packages) + §4.4 `-race` + §4.6
-   invariants must be green. The whole-repo regression is the §8.0 final gate — a FAIL there is
+4. **No regression**: the §4.2 focused unit run (the fix's own tests) + §4.4 `-race` + §4.6
+   invariants must be green. The affected-closure regression is the §8.0 final gate — a FAIL there is
    also a fix-validity failure (a regression outside the changed set must not ship).
 
 **Judgmental check — hybrid policy: `fix_validity_verdict = WARN` + `needs-careful-review` (does NOT block PASS):**
@@ -809,7 +809,7 @@ Component budgets stand: build fallback 5m (§7.1), setup 2m (§7.2), stabilize 
 
 ### 8.0 Final affected-closure regression gate (run ONCE, only when otherwise green)
 
-The per-cycle unit run (§4.2) covers only `changed_pkgs`. Before PASS, run one broader
+The per-cycle unit run (§4.2) covers only the fix's own tests. Before PASS, run one broader
 regression over the change's **affected closure** — the changed packages PLUS every package
 whose transitive dependencies include a changed package (its reverse-dependency importers).
 This catches a regression a *dependent* package would surface, WITHOUT paying for the whole
@@ -866,7 +866,7 @@ overall_status =
   "FAIL" if any stage.status == "FAIL"
        OR reproduction_verdict == "FAIL"     # §4.7 — bug not fixed
        OR fix_validity_verdict == "FAIL"     # §4.8 — fix unsound/incomplete
-       OR full_regression.status == "FAIL"   # §8.0 — whole-repo regression outside changed set
+       OR full_regression.status == "FAIL"   # §8.0 — affected-closure regression
   "PASS" otherwise   # (stage WARN and fix_validity_verdict WARN do not block; SKIPPED is not FAIL)
 
 needs_careful_review =

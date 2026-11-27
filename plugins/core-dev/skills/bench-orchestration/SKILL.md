@@ -2,6 +2,10 @@
 name: bench-orchestration
 description: "동일 go-stablenet 태스크를 A(stablenet-knowledge)/B(code-only)/C(code+skills) 3모드로 자율 실행하고 토큰·비용·정확성·안전성을 비교하는 harness-engineering 오케스트레이션. token limit 고려 배치+checkpoint/resume. /core-dev:bench 가 호출."
 type: skill
+metadata:
+  layer: step
+  stage: verify
+  weight: qa
 ---
 
 # Bench Orchestration (3-way comparison automation)
@@ -9,7 +13,7 @@ type: skill
 이 skill은 harness-engineering automation의 코어다. 하나의 실험 manifest(태스크 ×
 모드)를 받아, **같은 태스크를 세 접근법(regime)으로 자율 실행**하고 결과를 비교한다.
 
-> **정의 정본: [`docs/bench-abc-mode-definitions.md`](../../../docs/bench-abc-mode-definitions.md).**
+> **정의 정본: [`docs/bench-abc-mode-definitions.md`](../../../../docs/bench-abc-mode-definitions.md).**
 > A/B/C는 *분석-단계 변이*가 아니라 **접근법 전체 비교**다(이전 "분석만 하고 공유
 > 파이프라인으로 넘기는" 정의는 supersede됨).
 
@@ -121,6 +125,13 @@ sibling 레포는 `../<repo>`(예: `../go-stablenet`). git에 커밋되는 manif
        state.json 셀 status=running.
     b. ticket을 셀 워크스페이스에 복사(manifest.tasks[].ticket → ticket.json),
        state-machine.init_state 로 파이프라인 state 초기화.
+       ★ 정리 기준선: 실험 디렉터리에 `branches-before.txt` 가 없으면 체크아웃 전에 한 번 만든다
+         (`git -C {root} for-each-ref --format='%(refname:short)' refs/heads > branches-before.txt`,
+         현재 브랜치는 `git -C {root} branch --show-current > original-branch.txt`).
+         §5 정리는 이 목록에 **없는** 브랜치만 지운다.
+       ★ 작업 트리 확인: `git -C {root} status --porcelain` 출력이 비어 있지 않으면 체크아웃하지
+         않는다. 셀을 failed(사유 `dirty_target_tree`)로 기록하고 사용자에게 알린다. stash·reset 으로
+         치우지 않는다(사용자의 미커밋 작업일 수 있다).
        ★ base 고정: task.base_commit 이 있으면 go_stablenet_root 를 그 커밋으로 reset
          (`git -C {root} checkout {base_commit}` 또는 worktree)하여 **각 셀이 같은 출발점**에서
          시작하게 한다. 미지정 시 현재 HEAD. (기-수정 버그 태스크는 반드시 버그가 실재하는
@@ -195,6 +206,13 @@ sibling 레포는 `../<repo>`(예: `../go-stablenet`). git에 커밋되는 manif
   "stablenet-knowledge 쓰지 마"라는 프롬프트 의존이 아니라 도구 부재로 보장.
 - 실패한 셀도 리포트에 포함(정확성=실패로 집계) — 누락 truncation 금지.
 - 🔴 **데이터셋 오염 방지**: 벤치는 go_stablenet_root 에 셀별 throwaway 브랜치/커밋을 만든다.
-  실험 종료 후 **반드시 정리**한다 — 캐노니컬 브랜치 checkout → `git branch -D {셀 브랜치들}` →
-  `git reflog expire --expire-unreachable=now --all && git gc --prune=now`. 안 그러면 다음 stablenet-knowledge/ckg
-  재빌드 때 가짜 코드·커밋이 인덱스로 유입된다(과거 실제 발생). base_commit 으로 reset 한 트리도 원복.
+  정리하지 않으면 다음 stablenet-knowledge/ckg 재빌드 때 가짜 코드·커밋이 인덱스로 유입된다(과거 실제 발생).
+  정리는 되돌릴 수 없으므로 계획 파일과 사용자 승인을 거친다. 순서대로 하고, 승인이 없으면 멈춘다:
+  1. **계획 작성.** 현재 브랜치 목록에서 `branches-before.txt` 에 있는 것을 뺀 나머지를 삭제 후보로
+     `.stablenet-expert/bench/{experiment}/cleanup-plan.md` 에 적는다. 복귀할 브랜치(`original-branch.txt`)와
+     `git -C {root} status --porcelain` 결과도 함께 적는다. 기준선 파일이 없으면 후보를 추측하지 않고 멈춘다.
+  2. **승인 1 — 브랜치 삭제.** 계획을 보여 주고 `AskUserQuestion` 으로 승인을 받는다.
+     승인되면 `git -C {root} checkout {original-branch}` → 계획에 적힌 브랜치만 `git -C {root} branch -D`.
+  3. **승인 2 — 객체 제거.** `git reflog expire --expire-unreachable=now --all && git gc --prune=now` 는
+     셀 커밋뿐 아니라 그 저장소의 **도달 불가능한 커밋 전부**를 지운다. 이 범위를 밝히고 따로 승인을 받는다.
+     거절되면 실행하지 않고, 인덱스 재빌드 전에 사용자가 직접 정리해야 한다고 보고한다.

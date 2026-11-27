@@ -1,7 +1,10 @@
 ---
 name: template-parse
-description: "Jira 티켓 템플릿 파싱. 작업 유형(Feature/Bug Fix/Code Review/Release) 식별 + 필드 구조화 + 파이프라인 분기 결정."
+description: "Parses a Jira ticket description into a work type (feature, bugfix, code_review, release), structured fields and the pipeline variant to run, and lists missing required fields. Use at ticket intake, right after the ticket is read through jira-via-atlassian and before the pipeline state is initialised."
 type: skill
+metadata:
+  layer: step
+  stage: understand
 ---
 
 # Template Parse
@@ -14,8 +17,10 @@ Jira 티켓의 description(markdown)을 파싱하여 작업 유형을 식별하�
 
 ## 1. 입력
 
-- `description` (string): Jira 티켓의 description 본문 (markdown)
-  - Jira API v3에서 받은 ADF가 markdown으로 변환된 형태
+- `description` (string): Jira 티켓의 description 본문
+  - `getJiraIssue(..., responseContentFormat: "markdown")`가 돌려준 본문. 대개 markdown이고,
+    markdown으로 표현할 수 없는 본문이면 HTML이다(§8)
+- `content_format` (string, optional): 응답의 `appliedContentFormat` 값(`"markdown"` | `"html"`). 없으면 `"markdown"`
 - `summary` (string, optional): Jira 티켓의 summary 필드. 본문에 요약이 없을 때 폴백.
 
 ## 2. 출력
@@ -237,7 +242,8 @@ description 본문을 `## ` 또는 `### ` 헤더 기준으로 섹션 분할.
 ### 6.2 경고 (warnings)
 
 다음 상황에서 warning 추가:
-- work_type이 "unknown"으로 추론된 경우: `"작업 유형이 명시되지 않아 'feature'로 추정합니다"`
+- work_type이 "unknown"으로 추론된 경우: `"작업 유형을 알 수 없어 기본 파이프라인(full)으로 진행합니다"`
+  (work_type 값은 `"unknown"` 그대로 둔다. `"feature"`로 바꾸지 않는다 — §4 표대로 variant만 `full`이다.)
 - pipeline_variant가 "review_only"인데 acceptance_criteria가 명시된 경우: 모순
 - release인데 ChainBench 체크리스트가 누락된 경우
 
@@ -313,10 +319,14 @@ panic: nil pointer dereference at consensus/wbft/finalize.go:89
 
 ## 8. ADF (Atlassian Document Format) 처리
 
-Jira Gateway MCP가 ADF → markdown 변환을 처리한 후 이 skill을 호출하는 것이 원칙이다.
+ADF → 텍스트 변환은 Atlassian MCP 서버가 한다. 호출자는 `jira-via-atlassian` §2대로
+`responseContentFormat: "markdown"`을 넘겨 본문을 받는다. (예전에 이 변환을 맡던 jira-gateway
+서버는 ADR-0013으로 폐기됐다.)
 
-만약 description이 ADF JSON 형태로 전달되면:
-1. Jira Gateway MCP의 ADF 변환기로 markdown 변환을 먼저 수행
-2. 또는, 이 skill 내에서 ADF의 `text` 노드들을 순회하여 평문 추출
+받은 형식에 따라 이렇게 읽는다:
 
-ADF 변환은 Phase 2 (Jira Gateway MCP)의 책임이므로, 이 skill은 markdown 입력을 가정한다.
+| `content_format` | 처리 |
+|---|---|
+| `"markdown"` | §3 절차 그대로 |
+| `"html"` | `<h2>`/`<h3>`를 `##`/`###` 헤더로, `<li>`를 목록 항목으로, `<input type="checkbox">`의 `checked`를 체크 상태로 읽는다. 나머지 절차는 같다. 이미지·패널 같은 노드는 무시하고 warning에 `"html 본문: 비텍스트 노드 무시"`를 남긴다 |
+| ADF JSON(`{"type":"doc",...}`)이 그대로 들어옴 | 정상 경로가 아니다. `text` 노드를 순서대로 이어 평문으로 읽고, warning에 `"ADF 원본이 전달됨: 호출자가 responseContentFormat을 넘겼는지 확인"`을 남긴다 |

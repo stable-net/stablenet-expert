@@ -222,14 +222,14 @@ only — either way the user still has the merged code.
 ```
 6.1. Jira: status -> Complete
      transition ticket_id to "Complete" via the `jira-via-atlassian` skill §3
-     (getTransitionsForJiraIssue -> three-tier match -> transitionJiraIssue)
+     (listJiraIssueTransitions via executeRead -> three-tier match -> transitionJiraIssue)
      On failure: warn and suggest updating Jira by hand.
 
 6.2. Jira: comment with the merge hash
      comment_body = "Merged. Commit: {merge_hash}\nBranch: {branch} (deleted)"
      # sanitize the comment too.
      result = pr-sanitize.scan(text=comment_body, context="jira_merge_comment")
-     mcp__plugin_atlassian_atlassian__addCommentToJiraIssue(cloudId, ticket_id, result.text)
+     mcp__plugin_atlassian_atlassian__addOrEditJiraIssueComment(cloudId, ticket_id, result.text)
 
 6.3. Local branch sync
      # default_branch = the repo's actual default (origin/HEAD) -- never assume "main"

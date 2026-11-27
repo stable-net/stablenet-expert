@@ -2,6 +2,9 @@
 name: simulation-harness
 description: "재현 테스트의 *레벨* 라우팅(분석/구현/평가 공유). 증상을 *충실하게* 드러내는 가장 낮은 레벨을 고른다 — L1 단위 / L2 in-process 서브시스템(실 객체) / L3 out-of-process e2e. red→green 골격은 reproduce-first가, 충실성 규율은 analyzer §5.0이 소유 — 이 스킬은 그 위에서 레벨 카탈로그 + 비용 down-push(L3→L2) + 결정성 가이드만 더한다. 프로젝트별 L2 빌딩블록은 활성 도메인팩이 권위."
 type: skill
+metadata:
+  layer: guideline
+  stage: design
 ---
 
 # Simulation-Harness — 재현 *레벨* 라우팅 (L1 / L2 / L3)

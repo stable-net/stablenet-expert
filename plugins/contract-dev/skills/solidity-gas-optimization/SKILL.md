@@ -1,7 +1,10 @@
 ---
 name: solidity-gas-optimization
-description: This skill should be used when reviewing Solidity code for gas efficiency, or when writing new contract code where gas cost matters (governance/token operations that run frequently). Covers storage packing, EnumerableSet iteration cost, custom errors vs require strings, calldata vs memory, and when NOT to micro-optimize at the expense of the storage-slot discipline documented in systemcontracts-structure. This is a Low/Info-severity lens, not a security lens — pair with solidity-security for anything touching correctness.
+description: Gas-efficiency lens for go-stablenet's systemcontracts/ Solidity. Use when reviewing contract code for gas cost, or when writing contract code where gas matters (governance/token operations that run frequently). Covers storage packing, EnumerableSet iteration cost, custom errors vs require strings, calldata vs memory, and when NOT to micro-optimize at the expense of the storage-slot discipline documented in systemcontracts-structure. This is a Low/Info-severity lens, not a security lens — pair with solidity-security for anything touching correctness.
 version: 0.1.0
+metadata:
+  layer: guideline
+  stage: verify
 ---
 
 # Solidity Gas Optimization (systemcontracts/)

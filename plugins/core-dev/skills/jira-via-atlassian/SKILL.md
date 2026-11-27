@@ -2,6 +2,9 @@
 name: jira-via-atlassian
 description: "How to read and update Jira through the official Atlassian MCP plugin: resolving cloudId once per run, the tool mapping the pipeline uses, and the three-tier transition matching that turns a workflow-independent target like \"Done\" into a transition id. Load this before any Jira call."
 type: skill
+metadata:
+  layer: tool
+  stage: understand
 ---
 
 # Jira via the Atlassian MCP
@@ -37,19 +40,28 @@ not give it one). `/stablenet-expert:doctor` offers the same thing as part of se
 
 ## 2. Tool mapping
 
+Direct tools are `mcp__plugin_atlassian_atlassian__<name>`. Operations marked *execute* are not
+in the tool list; call them through `mcp__plugin_atlassian_atlassian__executeRead` with the
+operation name, and `cloudId` as a top-level argument beside `name` and `inputs`.
+
 | What the pipeline needs | Atlassian MCP tool |
 |---|---|
 | Read a ticket | `getJiraIssue(cloudId, issueIdOrKey, responseContentFormat: "markdown")` |
 | Search | `searchJiraIssuesUsingJql(cloudId, jql, maxResults, nextPageToken?)` |
-| Comment | `addCommentToJiraIssue(cloudId, issueIdOrKey, commentBody)` |
-| List transitions | `getTransitionsForJiraIssue(cloudId, issueIdOrKey)` |
-| Apply a transition | `transitionJiraIssue(cloudId, issueIdOrKey, transition: {id})` |
-| Reassign | `editJiraIssue(cloudId, issueIdOrKey, fields: {assignee: {accountId}})` |
-| Look up a person | `lookupJiraAccountId(cloudId, searchString)` |
+| Comment | `addOrEditJiraIssueComment(cloudId, issueIdOrKey, commentBody)`. Omit `commentId`: with it the call replaces an existing comment. Body limit 32767 characters |
+| List transitions | *execute* `executeRead({name: "listJiraIssueTransitions", cloudId, inputs: {issueIdOrKey}})` |
+| Apply a transition | `transitionJiraIssue(cloudId, issueIdOrKey, transitionId)` |
+| Reassign | `editJiraIssue(cloudId, issueIdOrKey, fields: {assignee: "<accountId>"})` |
+| Look up a person | *execute* `executeRead({name: "lookupJiraAccountId", cloudId, inputs: {query}})` |
 
 **Always pass `responseContentFormat: "markdown"` when reading an issue.** Jira's API returns
 ADF (Atlassian Document Format), a nested JSON tree. Asking for markdown makes the server
-convert it, which is why `template-parse` can still assume it receives markdown.
+convert it, which is why `template-parse` can assume it receives text. The server still returns
+HTML for a body that markdown cannot represent (inline media, panels, @mentions); the response
+field `appliedContentFormat` says which format came back, and `template-parse` §8 handles both.
+
+If a name above is reported as unknown, run `discover` with the task in words (for example
+"list transitions for a jira issue") and use the name it returns; do not guess a name.
 
 ## 3. Status transition — three-tier matching
 
@@ -65,7 +77,7 @@ third. Ask for the candidates, then match in this order — the first hit wins:
 All three comparisons are **case-insensitive**, on trimmed strings.
 
 ```
-transitions = getTransitionsForJiraIssue(cloudId, ticket)
+transitions = executeRead(name="listJiraIssueTransitions", cloudId, inputs={issueIdOrKey: ticket})
 target_l    = target.strip().lower()
 
 for tier in (t.name, t.to.name, t.to.statusCategory.key):
@@ -77,7 +89,8 @@ if not match:
     fail: 'transition "{target}" not available for {ticket}; available: ' +
           ", ".join(f"{t.name} → {t.to.name} ({t.to.statusCategory.key})")
 
-transitionJiraIssue(cloudId, ticket, transition={"id": match.id})
+transitionJiraIssue(cloudId, ticket, transitionId=match.id)
+# Do not pass transitionName instead: it matches the transition's own name only (tier 1).
 ```
 
 **When nothing matches, stop and report the available transitions** — never fall back to

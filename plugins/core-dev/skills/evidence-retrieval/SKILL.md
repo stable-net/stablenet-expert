@@ -1,6 +1,9 @@
 ---
 name: evidence-retrieval
 description: "Retrieves code evidence from stablenet-knowledge before any reasoning about go-stablenet code: backend health gate, one get_for_task pack with a code_query, how to consume the pack, completeness calls, and what to do when a call fails. Use when an agent starts analyzing a symptom or ticket, or needs the callers, write sites or impact of a symbol. Shared by the agents that analyze code (diagnoser first)."
+metadata:
+  layer: step
+  stage: understand
 ---
 
 # evidence-retrieval — get the evidence before reasoning

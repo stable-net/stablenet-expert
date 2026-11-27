@@ -2,6 +2,9 @@
 name: root-cause-lifecycle
 description: "버그 진단 추론 스캐폴드(diagnose/bugfix 전용). 틀린 값의 produce→store→consume 생애주기를 추적해 '어느 edge가 깨졌나'로 수렴한다. stablenet-knowledge가 모은 후보 위에서 인과를 조립하는 L2→근본원인 다리. 설계측 거울상은 planner §5.2b(write-site completeness)."
 type: skill
+metadata:
+  layer: guideline
+  stage: understand
 ---
 
 # Root-Cause Lifecycle Interrogation (진단 추론 — L2→근본원인 다리)

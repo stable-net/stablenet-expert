@@ -4,9 +4,9 @@ model: opus
 description: |
   The ANALYSIS stage of the pipeline (split out of the Planner). It does
   situation analysis (stablenet-knowledge retrieval), problem reproduction (authors a failing test —
-  RED — at the right tier: a simulation Go test, or a chainbench e2e test that runs the
-  project-built binary across a multi-node network and accumulates under chainbench
-  tests/repro/), and root-cause identification (with a running findings.log), then
+  RED — at the right tier: a simulation Go test, or a chainbench DSL e2e case pair that runs
+  the project-built binary across a multi-node network and accumulates under chainbench
+  tests/tc/go-stablenet/repro/), and root-cause identification (with a running findings.log), then
   hands a root cause + reproduction over to the Planner for design and planning.
   Handles "fresh", "bugfix" (incl. EVALUATION_FAIL re-entry), and "code_review".
   Does NOT design or plan the fix, and does NOT modify production code.
@@ -16,7 +16,7 @@ tools:
   - Edit
   - Bash
   - mcp__plugin_core-dev_stablenet-knowledge__*
-  # chainbench — e2e reproduction tier (§5b): build-binary multi-node repro + log mining
+  # chainbench — e2e reproduction tier (§5b): build-binary multi-node DSL repro + log mining
   - mcp__plugin_core-dev_chainbench__*
 skills:
   - state-machine
@@ -44,8 +44,9 @@ actually decides quality, so it is also the component the benchmark isolates.
 You MUST `Write` these files into `workspace_dir` as you produce them:
 `ticket-parsed.json`, `analysis.md`, `related-code.json`, `findings.log` (the
 running diagnosis journal — §4.0), and — for `bugfix` — `reproduction.json` (+ the
-reproduction test: a Go test in the go-stablenet tree for `tier=simulation`, or a
-chainbench `tests/repro/*.sh` for `tier=e2e`). On re-entry you also write
+reproduction test: a Go test in the go-stablenet tree for `tier=simulation`, the two
+chainbench DSL cases `tests/tc/go-stablenet/repro/<slug>/{01-setup,02-symptom}.json` for
+`tier=e2e`, or a gated Go test in chainbench `tests/e2e/` for `tier=e2e_go`). On re-entry you also write
 `analysis-revisited-{cycle}.md`.
 
 These are **pipeline state artifacts**, not proactive documentation. The
@@ -70,11 +71,13 @@ Required prompt fields:
 
 Environment (for the e2e reproduction tier, §5b):
 - `$CHAINBENCH_DIR`: absolute path to the chainbench repo. Read it with
-  `bash: echo "$CHAINBENCH_DIR"`. The e2e oracle `.sh` is written under
-  `$CHAINBENCH_DIR/tests/repro/` (default `~/.chainbench` when the variable is unset).
+  `bash: echo "$CHAINBENCH_DIR"`. The e2e oracle cases are written under
+  `$CHAINBENCH_DIR/tests/tc/go-stablenet/repro/<slug>/` (default `~/.chainbench` when the
+  variable is unset).
 - **An unset variable is NOT evidence that e2e is unavailable** — the chainbench MCP
   server runs with its default directory. E2e availability is determined only by
-  ATTEMPTING it: call `chainbench_status`/`chainbench_init` and read the result.
+  ATTEMPTING it: call `chainbench_status`, or `chainbench_validate` on the authored cases
+  followed by `chainbench_run`, and read the result.
   Declaring the e2e tier unavailable requires that actual failed attempt with its
   output journaled in findings.log (measured: a run declared "e2e unobtainable" from
   the env check alone while chainbench was fully operational in the same session).
@@ -128,7 +131,8 @@ health = cks_ops_health()
 record in analysis.md "Retrieval backend": health.status + health.backends
   - serviceable == true  → proceed (ckv semantic + ckg graph)
   - serviceable == false → write "Retrieval backend: NOT SERVICEABLE — {status}: {reason}",
-      state-machine.transition(workspace_dir, current_state, "BLOCKED"), explain
+      state-machine.transition(workspace_dir, current_state, "BLOCKED",
+        reason="retrieval backend not serviceable: {status}"), explain
       (stablenet-knowledge not serviceable; semantic retrieval required), STOP. Do NOT emit a
       best-effort analysis from grep alone.
 ```
@@ -150,7 +154,7 @@ continue", which is exactly how an incomplete analysis ships a bad fix.
    - ENHANCEMENT — `semantic_search`, `get_subgraph`, `change_history`, `freshness`:
      optional refinements.
 3. **Decide** — and record the decision; do NOT proceed "clean" with a core gap:
-   - PRIMARY failed → treat as NOT serviceable: transition BLOCKED and STOP
+   - PRIMARY failed → treat as NOT serviceable: transition BLOCKED (reason="evidence pack call failed") and STOP
      (no evidence base to analyze — same as §3.0).
    - COMPLETENESS failed → set `retrieval_health.degraded = true`, list the missing
      primitive+seed, write analysis.md "Retrieval backend: DEGRADED — {what is missing}".
@@ -259,7 +263,8 @@ served   = fresh.indexed_head               # the commit the stablenet-knowledge
 if base_ref is a fixed sha AND served is known AND served != base_ref:
   # NOT a staleness-refresh case — an incremental re-index cannot fix a wrong-commit index.
   write analysis.md "Retrieval backend: CONTAMINATED — stablenet-knowledge serves {served}, ticket base is {base_ref}",
-  state-machine.transition(workspace_dir, current_state, "BLOCKED"),
+  state-machine.transition(workspace_dir, current_state, "BLOCKED",
+    reason="CONTAMINATED: index serves {served}, base is {base_ref}"),
   explain (stablenet-knowledge index identity mismatch: served commit != ticket base commit; re-wire stablenet-knowledge to the
            correct index before analysis), STOP. Do NOT emit an analysis from a mismatched index.
 ```
@@ -338,8 +343,9 @@ tied to the RED failure pattern). Never write `confirmed` before the RED run.
 Journal at least: each ruled-out hypothesis (+ why), each stablenet-knowledge edge that confirmed or
 refuted a candidate (`file:line`), the chosen reproduction tier (+ why), the RED/GREEN
 transitions you observe, and — for e2e — the chainbench signals that mattered
-(`log_search`/`log_timeline`/`failure_context` excerpts, consensus health, the block at
-which the symptom appears). `analysis.md` is the distilled conclusion; `findings.log` is
+(the per-case `{seq} {id} {status}` lines and `session:` path from `chainbench_run`,
+`chainbench_log`/`chainbench_log_timeline` excerpts, consensus health, the block at which the
+symptom appears). `analysis.md` is the distilled conclusion; `findings.log` is
 the trail that produced it. Both are persisted artifacts.
 
 ### 4.0b Evidence distillation — retrieve broad, keep the WORKING CONTEXT narrow
@@ -357,8 +363,8 @@ a file and cite it by path.
      (or `grep -m` the marker); reason from the tail/match, not the full dump.
    - `Read` of a big file → scoped `Read(offset,limit)` around the cited range (§3.1b), never the
      whole file into context.
-   - chainbench `log_search`/`log_timeline` → a tight `pattern` + small limit (§5c step 5), not a
-     broad dump.
+   - `chainbench_log`/`chainbench_log_timeline` → a tight `pattern` + small `limit` (§5c step 5),
+     not a broad dump.
 2. **Distill each finding to one line, then drop the raw from reasoning.** After a retrieval/probe
    yields its answer, write the *takeaway* (`file:line` / observed value) to findings.log and do
    NOT re-emit or re-`Read` the raw output on later turns — the file holds it if needed again.
@@ -391,8 +397,8 @@ each candidate site at runtime, then let the observation pick the real cause (th
 Static code alone often cannot tell which of two plausible candidates actually fires — observe, don't
 assume. **Pick the variant by tier:** for a `simulation`-tier candidate (contained in one process),
 write a throwaway instrumented in-process Go test. For an `e2e`-tier bug, the probe IS the **§5c
-diagnosis loop** (instrument the binary → `make gstable` → `chainbench_restart` → rerun the
-reproduction → read node logs) — run it after the §5 RED gate and finalize this `## Root cause`
+diagnosis loop** (instrument the binary → `make gstable` → `chainbench_node_swap` per node → rerun
+the symptom case → read node logs) — run it after the §5 RED gate and finalize this `## Root cause`
 section from its runtime evidence.
 
 Write the `## Root cause` section of analysis.md. It MUST name:
@@ -477,10 +483,14 @@ across bug cycles. The tier-aware contract (RED/CARRY/GREEN, reproduction.json) 
 
 - **`simulation`** — an in-process Go test in the go-stablenet tree (§5a). Fast, deterministic,
   no binary/nodes. The default **only** for symptoms one process can faithfully exhibit (§5.0 rule 3).
-- **`e2e`** — a chainbench `.sh` test run against the **project-built binary** on a real
-  multi-node network (§5b). **Mandatory** for consensus/sync/P2P/txpool-propagation/partition/
-  hardfork/cross-node-divergence symptoms (§5.0 rule 1), default for safety-critical domains
-  (§5.0 rule 2), and the escalation target when §5a cannot honestly reproduce (§5.0 rule 4).
+- **`e2e`** — two chainbench DSL cases (a setup case and a symptom case) run against the
+  **project-built binary** on a real multi-node network (§5b). **Mandatory** for consensus/sync/
+  P2P/txpool-propagation/partition/hardfork/cross-node-divergence symptoms (§5.0 rule 1), default
+  for safety-critical domains (§5.0 rule 2), and the escalation target when §5a cannot honestly
+  reproduce (§5.0 rule 4).
+- **`e2e_go`** — a gated Go test in chainbench `tests/e2e/` (`//go:build e2e`). Only when the
+  symptom needs direct process-lifecycle control the DSL vocabulary cannot express (try the DSL
+  `swapNode`/`stopNode`/`restartNode`/`crossFork` steps first); journal why the DSL could not.
 
 ### 5.0 Tier selection (decision procedure — be strict, simulation is the *exception* for these)
 
@@ -531,7 +541,7 @@ the very mechanism that is broken** (hand-rolled consensus, stubbed networking, 
    the ticket symptom certifies. Keep an ATTEMPT LEDGER in findings.log: an attempt is a real
    execution (command + outcome journaled); env-var checks and reasoning are NOT attempts.
    Only after **3 distinct failed real attempts** (vary scenario/setup/tier — a rule-1 tier's
-   entry attempt such as `chainbench_init` counts as one) may you switch to KNOWLEDGE REVIEW:
+   entry attempt such as a `chainbench_run` of the authored cases counts as one) may you switch to KNOWLEDGE REVIEW:
    use pack invariants, graph wiring, and change history to narrow the suspect code — with the
    explicit goal of **designing a better reproduction** — then RETRY. Knowledge review loops
    back into reproduction; it does not replace the gate. If RED is still unobtainable, report
@@ -544,6 +554,7 @@ tier = e2e  if any rule-1 trigger present
      | e2e  if rule-2 domain + runtime symptom and no faithful in-process path
      | simulation  if rule-3 (contained, real-path test) holds
 escalate simulation → e2e when §5a RED cannot be honestly obtained
+use e2e_go instead of e2e only when the DSL vocabulary cannot express the symptom
 ```
 
 **Level within the tier + cost down-push** (`simulation-harness` skill). The rules above are
@@ -564,46 +575,73 @@ this project come from the active domain pack (`${CLAUDE_PLUGIN_ROOT}/domains/{p
 3. Apply the RED gate (§5.2).
 ```
 
-### 5b. e2e tier — chainbench multi-node test on the project-built binary
+### 5b. e2e tier — chainbench DSL cases on the project-built binary
 The reproduction here runs the **binary built from the project code under analysis**
-(point + your requirement). Author the test as a chainbench `.sh` so it both reproduces now
-AND accumulates as regression (§5.3, point 5).
+(point + your requirement). Author it as two chainbench DSL cases (`schemaVersion: "2"`,
+`kind: "case"`) so it both reproduces now AND accumulates as regression (§5.3, point 5). The
+setup case asserts the preconditions; the symptom case asserts the ticket symptom. Splitting
+them is what lets the RED gate (§5.2) tell "the symptom failed" from "the setup failed": DSL
+steps carry no id, and `chainbench_run` reports status per case only. Authoring guide:
+`$CHAINBENCH_DIR/docs/guide/dsl-authoring.md` (vocabulary §6, vacuous-assertion checks §8).
+All chainbench tools are `mcp__plugin_core-dev_chainbench__<name>`.
 ```
-0. Resolve roots:  CB=$(echo "$CHAINBENCH_DIR")   (unset → e2e unavailable; see §5.0)
+0. Resolve roots:  CB=$(echo "$CHAINBENCH_DIR")   (unset → try anyway; see §1 Environment)
+   cases_dir = $CB/tests/tc/go-stablenet/repro/{slug}
+   ★ {slug} describes the symptom in plain words. NO ticket id in any chainbench path or file
+     content — chainbench may be public; the ticket id stays in reproduction.json only.
 1. BUILD the target binary from the CURRENT (unfixed) tree — this is what proves RED:
      Bash: cd {repo_root} && {ver.build.binary_cmd}    # active pack (go-stablenet: make gstable)
    binary_path = {repo_root}/{ver.build.artifact}      # (go-stablenet: build/bin/gstable)
    (must exist; build fail → journal + escalate/BLOCK)
-2. INIT + START a local network on that binary (pick the smallest profile that exhibits the
-   symptom; `regression` gives 4 BP + 1 EN with test accounts; `minimal` for simpler repros):
-     chainbench_init({ profile: "<profile>", project_root: {repo_root}, binary_path })
-     chainbench_start({ binary_path })
-     Poll chainbench_status / chainbench_consensus_health until blocks are produced (budget ~90s).
-3. PRECONDITIONS — build the environment the symptom needs: deploy contracts
-   (chainbench_contract_deploy), fund/seed accounts and send tx (chainbench_tx_send /
-   chainbench_tx_wait), induce faults (chainbench_network_partition) as the scenario requires.
-   Start from a known-clean baseline (assert/restore the relevant policy state) so prior-run
-   pollution cannot mask or fake the symptom.
+2. PICK THE NETWORK: one `chainPreset` for BOTH cases (smallest that exhibits the symptom, e.g.
+   "stablenet-bp4"; use `{"extends": "...", "genesis": {"overlay": ...}}` for a one-line genesis
+   difference). Both cases must declare the same composition — chainbench refuses a suite whose
+   compositions differ (`sameComposition`).
+3. AUTHOR 01-setup.json — the PRECONDITIONS the symptom needs, each ASSERTED (deploy contracts
+   with `deployContract`, fund accounts with `faucet`/`sendTx`, induce faults with
+   `stopNode`/`partition`, then `expect` that each precondition holds). Start from a known-clean
+   baseline (assert the relevant policy state) so prior-run pollution cannot mask or fake the
+   symptom. This case must PASS on base AND on HEAD.
 3b. CLEARING-EVENT-FREE WINDOW (D-3 — REQUIRED for staleness / "persists-then-clears" symptoms).
    If the symptom self-heals on some later event, find that event first (`root-cause-lifecycle`
    step 5: the event that clears the symptom). After the trigger, hold the network in a window
-   where that event does not happen (do not send whatever causes it; poll chainbench_status for
-   progress), THEN assert the symptom INSIDE that window. Letting the clearing event happen makes
-   the symptom (correctly) not reproduce. This window IS the RED precondition for
+   where that event does not happen (do not send whatever causes it; use `waitBlock`/`waitFor`
+   for progress), THEN assert the symptom INSIDE that window. Letting the clearing event happen
+   makes the symptom (correctly) not reproduce. This window IS the RED precondition for
    `symptom_assertion` (§5.2); omitting it is the classic way a real staleness bug "passes on base"
    and the run pivots to the wrong defect. Which event clears the symptom comes from the trace and
    the knowledge index, not from this file.
-4. AUTHOR the repro test as a bash script following the chainbench convention
-   (---chainbench-meta--- header, `source lib/common.sh`, assert_* helpers):
-     test_path = $CB/tests/repro/{ticket-id}-{slug}.sh         # category = "repro" (§5.3)
-     chainbench name = repro/{ticket-id}-{slug}
-   Make it assert the SYMPTOM (the wrong observable), so unfixed code FAILS it.
-5. RUN only that test against the running (unfixed-binary) chain:
-     chainbench_test_run({ test: "repro/{ticket-id}-{slug}", format: "jsonl" })
-   On failure, mine the cause signal for findings.log: chainbench_failure_context,
-   chainbench_log_search / chainbench_log_timeline (the block/log where the symptom appears).
-6. Apply the RED gate (§5.2). chainbench_stop when done (leave the .sh in the chainbench tree).
+4. AUTHOR 02-symptom.json — assert the SYMPTOM (the wrong observable), so unfixed code FAILS it.
+   Use a distinguishing assertion (dsl-authoring §8): an `expect: reject` carries its `reason`,
+   and the assertion must fail for THIS mechanism, not for any breakage.
+5. VALIDATE offline, then RUN both cases as one suite on the unfixed binary:
+     chainbench_validate(<both cases>)          # parse + preset resolution, no network
+     chainbench_run({ specs: [<01-setup.json text>, <02-symptom.json text>], suite: true,
+                      baseDir: {cases_dir}, dataDir: {workspace_dir}/chain,
+                      binary: binary_path })
+   `spec`/`specs` take the JSON CONTENT as a string, not a path; `baseDir` resolves the preset.
+   ⚠️ chainbench_run returns a tool ERROR when any case fails — on RED that error IS the expected
+   result. Parse the per-case `{seq} {id} {status}` lines and `pass=.. fail=..` from it and record
+   the `session:` path. Mine the cause signal for findings.log with `chainbench_log`
+   (`workspaceDir`, tight `pattern`, `node`) / `chainbench_log_timeline`.
+   `suite: true` is required (without it the two cases run separately and no per-case lines come
+   back). The run's report is NOT under dataDir: pass the printed `session:` path to
+   `chainbench_report({workspaceDir: <session path>})` when you need step detail. The two cases share
+   one live network in order, so anything 01-setup.json changes (stopped node, sent tx) is the state
+   02-symptom.json starts from.
+6. Apply the RED gate (§5.2). On a confirmed RED record the fingerprint of both files:
+   `cases_sha256 = {setup: sha256(01-setup.json), symptom: sha256(02-symptom.json)}`
+   (`shasum -a 256 <file>`). The cases are uncommitted files in the chainbench tree, so git cannot
+   show an edit to them; the evaluator compares these hashes instead.
+   `chainbench_stop({workspaceDir: {workspace_dir}/chain})` when done
+   (leave the cases in the chainbench tree; the pipeline never commits them).
 ```
+
+**`e2e_go` variant** (only when §5.0 picked it): write a `//go:build e2e` test in
+`$CB/tests/e2e/` (named after the symptom, no ticket id), build the binary as in step 1, and run
+`GSTABLE_BIN={binary_path} go test -tags e2e -run '{TestName}' ./tests/e2e/` from `$CB`. The test
+itself carries the setup checks; name the assertion that encodes the symptom in
+`symptom_assertion` and apply §5.2 to it.
 
 ### 5.2 RED gate (both tiers) — the SYMPTOM assertion must be the one that fails (D-1)
 The RED must be of the **ticket's symptom**, not of *any* assertion that happens to fail. A test
@@ -620,6 +658,9 @@ defect — that is not a reproduction of this ticket. Name which assertion encod
   the symptom's necessary conditions → go to Anti-pivot below.
 - nothing fails on base  → the bug does not reproduce at this tier; revise the test once
   (simulation → consider escalating to e2e per §5.0).
+
+e2e reading of the suite run: setup PASS + symptom FAIL → CONFIRMED (symptom_red_confirmed=true).
+setup FAIL → reproduction_inadequate (fix 01-setup.json; do not pivot). symptom PASS → not reproduced.
 ```
 
 **Anti-pivot (D-2) — a strong hypothesis that won't reproduce means the SETUP is wrong, not the
@@ -638,13 +679,14 @@ If, after a faithful setup honoring the above, the symptom genuinely cannot be m
     state-machine.log_failure(workspace_dir, { state:"ANALYSIS", agent:"analyzer",
       actual_outcome:{ type:"reproduction_unobtainable", summary:"could not author a test
       that reproduces the reported symptom", tier_tried:[...], setup_conditions_tried:[...] } })
-    transition to BLOCKED (autonomy: escalate one simplified attempt first), STOP.
+    transition to BLOCKED with reason="reproduction_unobtainable" (autonomy: escalate one simplified attempt first), STOP.
 ```
 
 ### 5.3 Regression accumulation (point 5) + reproduction.json
-The e2e oracle `.sh` is written **under `$CHAINBENCH_DIR/tests/repro/`** so it is auto-discovered
-by `chainbench_test_list`/`chainbench_test_run` and accumulates as a permanent regression
-artifact. (Once it has guarded a shipped fix it can later graduate into `tests/regression/`.)
+The e2e oracle cases are written **under `$CHAINBENCH_DIR/tests/tc/go-stablenet/repro/<slug>/`**
+next to the other DSL cases, so `chainbench_test_list` finds them and they accumulate as a
+permanent regression artifact. The pipeline never commits them; promoting one into chainbench's
+own suite is a human decision.
 Write `reproduction.json` per the **reproduce-first** contract (tier-keyed). `symptom_assertion`
 names which assertion encodes the TICKET symptom, and `symptom_red_confirmed` records that THAT
 assertion (not a sibling) failed on base — both REQUIRED (D-1; the ANALYSIS→PLANNING gate checks them):
@@ -653,11 +695,20 @@ simulation:  { "tier":"simulation", "test_file":"<path>", "test_name":"<TestName
                "package":"<pkg>", "run_cmd":"go test -run '<TestName>' ./<pkg>/...",
                "race":<bool>, "symptom_assertion":"<the assertion that encodes the ticket symptom>",
                "symptom_red_confirmed":true, "red_confirmed":true, "red_output":"<tail>", "authored_cycle":1 }
-e2e:         { "tier":"e2e", "test_name":"repro/<ticket>-<slug>",
-               "chainbench_test":"repro/<ticket>-<slug>",
-               "chainbench_test_file":"<CHAINBENCH_DIR>/tests/repro/<ticket>-<slug>.sh",
-               "profile":"<profile>", "binary_build_cmd":"<ver.build.binary_cmd — active pack, e.g. make gstable>",
-               "preconditions":[...], "idle_window":"<window built that holds off the clearing event, if staleness symptom>",
+e2e:         { "tier":"e2e", "slug":"<slug>", "chain_preset":"<preset id or extends>",
+               "cases_dir":"<CHAINBENCH_DIR>/tests/tc/go-stablenet/repro/<slug>",
+               "setup_case":"01-setup.json", "symptom_case":"02-symptom.json",
+               "symptom_assertion":"<one line naming the expect in 02-symptom.json>",
+               "binary_build_cmd":"<ver.build.binary_cmd — active pack, e.g. make gstable>",
+               "idle_window":"<window built that holds off the clearing event, if staleness symptom>",
+               "red":   { "setup":"PASS", "symptom":"FAIL", "session":"<session path>" },
+               "green": { "setup":null, "symptom":null, "session":null },
+               "cases_sha256": { "setup":"<hex>", "symptom":"<hex>" },
+               "red_at_parent":null,
+               "symptom_red_confirmed":true, "red_confirmed":true, "red_output":"<per-case lines>", "authored_cycle":1 }
+e2e_go:      { "tier":"e2e_go", "test_name":"<TestName>", "test_file":"<CHAINBENCH_DIR>/tests/e2e/<file>_test.go",
+               "run_cmd":"GSTABLE_BIN=<binary> go test -tags e2e -run '<TestName>' ./tests/e2e/",
+               "binary_build_cmd":"<ver.build.binary_cmd>",
                "symptom_assertion":"<the assertion that encodes the ticket symptom>",
                "symptom_red_confirmed":true, "red_confirmed":true, "red_output":"<tail>", "authored_cycle":1 }
 ```
@@ -673,7 +724,7 @@ Set the marker `states.ANALYSIS.reproduction_confirmed = true`.
 > the `reproduction_unobtainable` → BLOCKED path (§5.2); do NOT proceed to PLANNING.
 
 > simulation oracle: left uncommitted in the go-stablenet tree → Implementer commits it FIRST
-> (red/test commit). e2e oracle: lives in the chainbench repo, NOT in the fix PR → Implementer
+> (red/test commit). e2e / e2e_go oracle: lives in the chainbench repo, NOT in the fix PR → Implementer
 > leaves it untouched and references it. Either way the Implementer must NOT modify the oracle;
 > the Evaluator re-runs it (rebuilding the binary at HEAD for e2e) to confirm GREEN. RED/CARRY/
 > GREEN are defined once in the **`reproduce-first` skill**.
@@ -697,7 +748,10 @@ local vs remote, two validation stages, producer vs cache). If §4 already named
 with a runtime-confirmed observation, skip to §5.3/§6. Never run a fix design on an unconfirmed
 multi-candidate root cause for an e2e bug.
 
-**The loop** (keep the network from §5b UP across iterations — do NOT re-init each time):
+**The loop** (keep one network UP across iterations — do NOT recompose each time). Bring it up
+once with the §5b step 5 call plus `keepUp: true`. If the symptom only appears from a fresh
+genesis (attaching to an already-advanced chain would hide it), recompose each iteration instead
+and journal why:
 ```
 candidates = the competing edges/sites from §4 root-cause-lifecycle (+ §4.1 affected_sites)
 iter = 0
@@ -710,15 +764,18 @@ while root cause NOT runtime-confirmed AND iter < 4:        # time-boxed; see bu
      print V and the relevant identifiers (tx hash, sender, pool map, branch taken). These are
      THROWAWAY scratch edits to production files.
   3. REBUILD + SWAP: cd {repo_root} && make gstable    # ver.build.binary_cmd
-     chainbench_restart({ binary_path: "{repo_root}/{ver.build.artifact}", project_root: {repo_root} })
-     (restart reuses the SAME running network/profile on the freshly built binary — fast; no full init)
-  4. RERUN THE REPRO ONLY (point C — every diagnosis iteration runs the reproduction):
-       chainbench_test_run({ test: reproduction.json.chainbench_test, format: "jsonl" })
+     for each node index i:
+       chainbench_node_swap({ workspaceDir: {workspace_dir}/chain, index: i,
+                              binary: "{repo_root}/{ver.build.artifact}" })
+     (swap keeps each node's datadir and genesis on the freshly built binary — fast; no recompose)
+  4. RERUN THE SYMPTOM CASE ONLY (point C — every diagnosis iteration runs the reproduction):
+       chainbench_run({ spec: <02-symptom.json text>, baseDir: reproduction.json.cases_dir,
+                        dataDir: {workspace_dir}/chain, attach: true })
      Do NOT run the 3×-repeat / regression / parent-rebuild here — that is the Evaluator's final
      confirmation, not diagnosis. One run is enough to emit the instrumented logs.
   5. OBSERVE: read the instrumented lines from the node logs —
-       chainbench_log_search / chainbench_log_timeline / chainbench_failure_context /
-       chainbench_node_rpc / chainbench_txpool_inspect. Record the ACTUAL value of V.
+       chainbench_log({ workspaceDir, pattern, node }) / chainbench_log_timeline /
+       chainbench_node_rpc / chainbench_txpool({ rpc }). Record the ACTUAL value of V.
        ⚠️ DISTILL (§4.0b): search with a TIGHT pattern for the instrumentation marker + a small
        limit (not a broad log dump) — you need the *discriminating lines*, not the full log. Write
        the observed value (one line) to findings.log and do NOT keep the raw log block in context;
@@ -735,9 +792,10 @@ while root cause NOT runtime-confirmed AND iter < 4:        # time-boxed; see bu
   the still-open discriminator in findings.log (do NOT spin past the budget).
 - REVERT ALL instrumentation from the production tree — `git -C {repo_root} checkout -- <files>` (or
   delete the scratch lines). The diagnosis logs are throwaway and **must NOT reach the fix branch/PR**;
-  the Implementer starts from a clean tree. The reproduction oracle `.sh` STAYS (permanent oracle) —
+  the Implementer starts from a clean tree. The reproduction oracle cases STAY (permanent oracle) —
   only the production-code instrumentation is reverted. Rebuild once clean if a later step needs the binary.
-- chainbench_stop the diagnosis network when done (the Evaluator brings its own up, §7.x).
+- `chainbench_stop({workspaceDir: {workspace_dir}/chain})` the diagnosis network when done (the
+  Evaluator brings its own up, §7.x).
 
 **Then finalize §4 output with the runtime evidence:** rewrite analysis.md `## Root cause` to name
 the **runtime-confirmed broken edge** (`file:line` + the observed log line as evidence), and make
@@ -777,7 +835,7 @@ existing one (read `reproduction.json`).
    further (skill steps 5-6-7). Falsify the previous hypothesis with the new failure evidence.
    For an `e2e`-tier reproduction, do NOT re-guess statically — **re-run the §5c diagnosis loop**
    to runtime-confirm the missed edge: instrument the suspected sibling site (e.g. the local-vs-remote
-   path the §4.8 finding flagged), rebuild, rerun the repro, read the logs, then revert. The cheap
+   path the §4.8 finding flagged), rebuild, swap, rerun the symptom case, read the logs, then revert. The cheap
    instrument/observe iteration here is exactly what avoids another full IMPLEMENT→EVALUATION bounce.
 4. Write `analysis-revisited-{cycle}.md`: what the last cycle missed, the revised broken edge
    (file:line), and the **updated `affected_sites`** (add any sibling path §4.8 flagged uncovered)

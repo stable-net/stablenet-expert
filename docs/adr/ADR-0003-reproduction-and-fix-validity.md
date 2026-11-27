@@ -8,6 +8,10 @@
 > 무회귀(실제 버그픽스 1건으로 e2e 티어 재현 + "GREEN인데 형제경로 미커버" 케이스의 §4.8 FAIL)는
 > 미실행** — 잔여 검증 항목으로 §6에 추적.
 
+> **개정 (2026-11-27):** e2e 티어의 형식이 바뀌었다. chainbench가 셸 테스트 묶음을 폐기하고(`e0bae8f2`)
+> 재현을 DSL 케이스로 옮겼기 때문이다(`191014d5`). 아래 §1.2와 티어 표의 `.sh`·`tests/repro/`·
+> `chainbench_init/start` 서술은 당시 기록으로 남기고, 현재 계약은 §7을 본다.
+
 > **결정 한 줄:** 버그픽스를 **두 개의 독립 판정**으로 평가한다 — ① *재현 판정*(결함이 실제로
 > 재현/해소되는가, **필요조건**)과 ② *수정 타당성 판정*(GREEN 위에서 수정이 *타당*한가, **충분조건**)을
 > 섞지 않는다. 그리고 재현은 **2-티어**(simulation 인-프로세스 / e2e chainbench 멀티노드)로 수행하며,
@@ -112,3 +116,28 @@ chainbench는 **전부 e2e**다 — 모든 테스트가 `tests/<category>/<name>
 - 🔴 **라이브 무회귀**: 실제 버그픽스 1건으로 (a) e2e 티어가 프로젝트-빌드 바이너리로 RED→GREEN을 돌리는지,
   (b) "재현 GREEN인데 형제경로 미커버" 케이스에서 §4.8이 hard FAIL을 내고 Planner로 라우팅되는지 관찰.
 - ⚪ `affected_sites` 품질을 운영하며 관찰(게이트 실효의 전제).
+
+---
+
+## 7. 개정 — e2e 티어를 chainbench DSL 케이스로 (2026-11-27)
+
+chainbench가 셸 테스트 묶음을 폐기했다(`e0bae8f2`). 재현 시나리오는 DSL 케이스로 옮겼다(`191014d5`).
+MCP 서버에서 `chainbench_init`·`chainbench_start`·`chainbench_test_run`도 사라졌다. 두 판정을 나누는
+결정(§0)과 RED/CARRY/GREEN 세 게이트는 그대로다. 바뀐 것은 e2e 오라클의 형식이다.
+
+| 티어 | 무엇 | 어디 | 언제 |
+|---|---|---|---|
+| `simulation` | 인-프로세스 Go 테스트 | go-stablenet 트리 | 기본. 바뀌지 않음 |
+| `e2e` | DSL 케이스 두 개: `01-setup.json`(사전조건) + `02-symptom.json`(증상) | chainbench `tests/tc/go-stablenet/repro/<slug>/` | 멀티노드 증상의 기본 |
+| `e2e_go` | 게이트된 Go e2e 테스트 | chainbench `tests/e2e/` | 프로세스 생애주기를 직접 다뤄야 해서 DSL로 쓸 수 없을 때만 |
+
+- **케이스를 둘로 나누는 이유**: DSL 단계에는 id가 없고, `chainbench_run` 결과는 케이스 단위로만 나온다.
+  증상을 별도 케이스로 두어야 "증상 assertion이 RED인가"를 기계로 판정할 수 있다. setup FAIL은
+  `reproduction_inadequate`, setup PASS + symptom FAIL이 증상 RED다.
+- **두 케이스는 같은 망을 쓴다**: chainbench가 구성이 다른 묶음을 실행 전에 거부한다(`sameComposition`).
+- **티켓 번호를 chainbench 경로에 넣지 않는다**: 공개될 수 있는 저장소다. 티켓 번호는 `reproduction.json`에만 둔다.
+- **오라클 불변 확인**: 케이스는 커밋하지 않는 파일이라 git으로 수정을 볼 수 없다. analyzer가 RED 확정 시
+  `cases_sha256`를 남기고 evaluator가 대조한다.
+- 계약 정본: [`reproduce-first/SKILL.md`](../../plugins/core-dev/skills/reproduce-first/SKILL.md).
+  도구 이름은 실제 서버의 `tools/list`로 다시 만든 `scripts/contract/agent-mcp.schema.json`이 정본이다.
+- §6의 라이브 무회귀 항목은 여전히 미실행이다. 새 형식도 실제 버그픽스로 RED→GREEN을 돌려 봐야 한다.

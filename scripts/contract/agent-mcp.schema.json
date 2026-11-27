@@ -119,148 +119,395 @@
       "server": "chainbench",
       "namespace": "chainbench_",
       "tools": {
-        "chainbench_init": {
+        "chainbench_account_state": {
           "owner": "chainbench",
-          "description": "Initialize a local go-stablenet network from a profile (genesis + TOML + datadirs).",
-          "input": { "properties": { "profile": { "type": "string" }, "project_root": { "type": "string" }, "binary_path": { "type": "string" } } }
+          "description": "Report an account's balance (wei), nonce, and whether it holds contract code.",
+          "input": { "properties": { "address": { "type": "string" }, "rpc": { "type": "string" } } }
         },
-        "chainbench_start": {
+        "chainbench_capabilities": {
           "owner": "chainbench",
-          "description": "Start all chain nodes of an initialized network.",
-          "input": { "properties": { "project_root": { "type": "string" }, "binary_path": { "type": "string" } } }
+          "description": "List the capabilities chainbench exposes, grouped by version and chain, with the tool name to call each.",
+          "input": { "properties": { "chain": { "type": "string" } } }
         },
-        "chainbench_status": {
+        "chainbench_chain_build": {
           "owner": "chainbench",
-          "description": "Per-node block height, peers, running state, and consensus health.",
-          "input": { "properties": { "network": { "type": "string" } } }
+          "description": "Assemble each node's launch command (without running it), optionally applying key=value overrides through the launchopt Builder.",
+          "input": { "properties": { "set": { "type": "array" }, "workspaceDir": { "type": "string" } } }
         },
-        "chainbench_test_run": {
+        "chainbench_chain_config": {
           "owner": "chainbench",
-          "description": "Run a built-in test by 'category/name' (e.g. basic/consensus, basic/tx-send).",
-          "input": { "properties": { "test": { "type": "string" }, "format": { "type": "string" } }, "required": ["test"] }
+          "description": "Render and write each node's TOML config to the target.",
+          "input": { "properties": { "workspaceDir": { "type": "string" } } }
         },
-        "chainbench_report": {
+        "chainbench_chain_deploy": {
           "owner": "chainbench",
-          "description": "Test results report. With format=json returns the C4 loop-back shape parsed for summary.failed.",
-          "input": { "properties": { "format": { "type": "string" } } },
-          "output": {
-            "properties": {
-              "summary": {
-                "properties": {
-                  "total_tests": { "type": "integer" },
-                  "passed": { "type": "integer" },
-                  "failed": { "type": "integer" },
-                  "assertions": { "properties": { "passed": { "type": "integer" }, "failed": { "type": "integer" } } }
-                }
-              },
-              "tests": { "type": "array" }
-            }
-          }
+          "description": "Verify the launch inputs (genesis, configs) are present on the target; present files are reused, missing ones are named.",
+          "input": { "properties": { "workspaceDir": { "type": "string" } } }
         },
-        "chainbench_failure_context": {
+        "chainbench_chain_genesis": {
           "owner": "chainbench",
-          "description": "Most recent failure context snapshot (per-node height, peers, syncing, log tails).",
+          "description": "Build the genesis from the key set and write it to the target (optionally overriding the chain id).",
+          "input": { "properties": { "chainId": { "type": "number" }, "workspaceDir": { "type": "string" } } }
+        },
+        "chainbench_chain_health": {
+          "owner": "chainbench",
+          "description": "Probe every node's HTTP RPC for its latest block height; returns a JSON table.",
+          "input": { "properties": { "workspaceDir": { "type": "string" } } }
+        },
+        "chainbench_chain_init": {
+          "owner": "chainbench",
+          "description": "Initialize each node's datadir from the built genesis (runs `<binary> init`).",
+          "input": { "properties": { "binary": { "type": "string" }, "workspaceDir": { "type": "string" } } }
+        },
+        "chainbench_chain_keys": {
+          "owner": "chainbench",
+          "description": "Ensure the workspace's key set exists and covers the node count (preset, or generate a fresh set in process).",
+          "input": { "properties": { "nodes": { "type": "number" }, "source": { "type": "string" }, "validators": { "type": "number" }, "workspaceDir": { "type": "string" } } }
+        },
+        "chainbench_chain_logs": {
+          "owner": "chainbench",
+          "description": "Show the last lines of one node's log.",
+          "input": { "properties": { "lines": { "type": "number" }, "node": { "type": "number" }, "workspaceDir": { "type": "string" } } }
+        },
+        "chainbench_chain_new": {
+          "owner": "chainbench",
+          "description": "Initialize a step-composition workspace for a chain: records the chain, key set, and where the data plane lives (local or a remote SSH host).",
+          "input": { "properties": { "binary": { "type": "string" }, "chain": { "type": "string" }, "docker": { "type": "boolean" }, "keys": { "type": "string" }, "remoteHost": { "type": "string" }, "remotePort": { "type": "number" }, "remoteUser": { "type": "string" }, "target": { "type": "string" }, "targetDir": { "type": "string" }, "workspaceConfig": { "type": "string" }, "workspaceDir": { "type": "string" } } }
+        },
+        "chainbench_chain_observe": {
+          "owner": "chainbench",
+          "description": "Observe each recorded node of a composed network on its machine, changing nothing: whether its recorded launch is running, its pid runs something else, it has no process, or the record lost it; and whether its binary can launch.",
+          "input": { "properties": { "serverLogins": { "type": "string" }, "workspaceDir": { "type": "string" } } }
+        },
+        "chainbench_chain_place": {
+          "owner": "chainbench",
+          "description": "Build the workspace's node table: roles, target-side paths, deterministic ports.",
+          "input": { "properties": { "bp": { "type": "number" }, "en": { "type": "number" }, "peering": { "type": "string" }, "workspaceDir": { "type": "string" } } }
+        },
+        "chainbench_chain_restart": {
+          "owner": "chainbench",
+          "description": "Stop and relaunch one node with its recorded arming (the exact argv it started with).",
+          "input": { "properties": { "node": { "type": "number" }, "workspaceDir": { "type": "string" } } }
+        },
+        "chainbench_chain_resume": {
+          "owner": "chainbench",
+          "description": "Recover a workspace whose run died: reconcile recorded pids with the machine, continue the composition from the first unfinished step, and bring back nodes that should be running.",
+          "input": { "properties": { "binary": { "type": "string" }, "workspaceDir": { "type": "string" } } }
+        },
+        "chainbench_chain_rm": {
+          "owner": "chainbench",
+          "description": "Remove the composed data plane (node datadirs, configs, genesis).",
+          "input": { "properties": { "workspaceDir": { "type": "string" } } }
+        },
+        "chainbench_chain_show": {
+          "owner": "chainbench",
+          "description": "Look up the composed network's placement.",
+          "input": { "properties": { "addr": { "type": "string" }, "dialRPC": { "type": "boolean" }, "host": { "type": "string" }, "label": { "type": "string" }, "node": { "type": "number" }, "port": { "type": "number" }, "workspaceDir": { "type": "string" } } }
+        },
+        "chainbench_chain_start": {
+          "owner": "chainbench",
+          "description": "Launch every stopped node of the composed network and record its PID.",
+          "input": { "properties": { "binary": { "type": "string" }, "workspaceDir": { "type": "string" } } }
+        },
+        "chainbench_chain_status": {
+          "owner": "chainbench",
+          "description": "Show a step-composition workspace's state as JSON: chain, target, and which steps have run.",
+          "input": { "properties": { "workspaceDir": { "type": "string" } } }
+        },
+        "chainbench_chain_stop": {
+          "owner": "chainbench",
+          "description": "Stop every running node by its recorded PID.",
+          "input": { "properties": { "workspaceDir": { "type": "string" } } }
+        },
+        "chainbench_chain_up": {
+          "owner": "chainbench",
+          "description": "Compose and launch a network in one call (runs every chain step in order), leaving it up for follow-on rpc/tx/attach.",
+          "input": { "properties": { "allServers": { "type": "boolean" }, "binary": { "type": "string" }, "bp": { "type": "integer" }, "chain": { "type": "string" }, "chainPreset": { "type": "string" }, "docker": { "type": "boolean" }, "en": { "type": "integer" }, "endpointSyncMode": { "type": "string" }, "keysDir": { "type": "string" }, "keysSource": { "type": "string" }, "peering": { "type": "string" }, "plan": { "type": "boolean" }, "pn": { "type": "integer" }, "server": { "type": "string" }, "serverLogins": { "type": "string" }, "serverSet": { "type": "string" }, "stage": { "type": "string" }, "workspaceConfig": { "type": "string" }, "workspaceDir": { "type": "string" } } }
+        },
+        "chainbench_chains": {
+          "owner": "chainbench",
+          "description": "List the chains chainbench supports (id, consensus family, binary, chain id, RPC namespace).",
           "input": { "properties": {} }
         },
-        "chainbench_stop": {
+        "chainbench_consensus": {
           "owner": "chainbench",
-          "description": "Stop all running chain nodes gracefully (local network only).",
-          "input": { "properties": { "network": { "type": "string" } } }
-        },
-        "chainbench_restart": {
-          "owner": "chainbench",
-          "description": "Restart the chain: stop all nodes, clean data, re-initialize with the same profile, and start fresh.",
-          "input": { "properties": { "project_root": { "type": "string" }, "binary_path": { "type": "string" } } }
-        },
-        "chainbench_state_compact": {
-          "owner": "chainbench",
-          "description": "Compact JSON snapshot (<300B) of current chain state: running status, profile, per-node height/peers, consensus health, last test result.",
-          "input": { "properties": {} }
-        },
-        "chainbench_test_list": {
-          "owner": "chainbench",
-          "description": "List all available built-in tests, organized by category (e.g. basic/consensus, basic/tx-send).",
-          "input": { "properties": {} }
-        },
-        "chainbench_contract_deploy": {
-          "owner": "chainbench",
-          "description": "Deploy a contract by signing a contract-creation tx (to: nil). mode 'legacy' (gas_price) or '1559' (max_fee + max_priority). Returns {tx_hash, contract_address}; confirm via chainbench_tx_wait.",
-          "input": { "properties": { "network": { "type": "string" }, "signer": { "type": "string" }, "mode": { "type": "string" }, "bytecode": { "type": "string" }, "abi": { "type": "string" }, "constructor_args": { "type": "array" }, "gas": { "type": ["string", "number"] }, "gas_price": { "type": "string" }, "max_fee_per_gas": { "type": "string" }, "max_priority_fee_per_gas": { "type": "string" }, "node_id": { "type": "string" }, "nonce": { "type": ["string", "number"] }, "value": { "type": "string" } }, "required": ["network", "signer", "mode", "bytecode"] }
-        },
-        "chainbench_contract_call": {
-          "owner": "chainbench",
-          "description": "Read-only contract call (eth_call). Provide raw calldata, or abi+method+args for server-side encoding. Returns result_raw always; result_decoded only in ABI mode.",
-          "input": { "properties": { "network": { "type": "string" }, "contract_address": { "type": "string" }, "abi": { "type": "string" }, "method": { "type": "string" }, "args": { "type": "array" }, "calldata": { "type": "string" }, "from": { "type": "string" }, "block_number": { "type": ["string", "number"] }, "node_id": { "type": "string" } }, "required": ["network", "contract_address"] }
-        },
-        "chainbench_tx_send": {
-          "owner": "chainbench",
-          "description": "Send a signed transaction. Modes: 'legacy' (gas_price), '1559' (max_fee + max_priority), 'set_code' (EIP-7702, authorization_list), 'fee_delegation' (go-stablenet 0x16, fee_payer). Signer/fee_payer are aliases; key material never crosses the MCP boundary.",
-          "input": { "properties": { "network": { "type": "string" }, "signer": { "type": "string" }, "mode": { "type": "string" }, "to": { "type": "string" }, "value": { "type": "string" }, "data": { "type": "string" }, "gas": { "type": ["string", "number"] }, "gas_price": { "type": "string" }, "max_fee_per_gas": { "type": "string" }, "max_priority_fee_per_gas": { "type": "string" }, "nonce": { "type": ["string", "number"] }, "fee_payer": { "type": "string" }, "authorization_list": { "type": "array" }, "node_id": { "type": "string" } }, "required": ["network", "signer", "mode"] }
-        },
-        "chainbench_tx_wait": {
-          "owner": "chainbench",
-          "description": "Poll for a tx receipt with exponential backoff; returns receipt fields when mined (status, block_number, gas_used, logs_count, ...) or {status:'pending'} on timeout. Default timeout_ms 60000.",
-          "input": { "properties": { "network": { "type": "string" }, "tx_hash": { "type": "string" }, "node_id": { "type": "string" }, "timeout_ms": { "type": "integer" } }, "required": ["network", "tx_hash"] }
-        },
-        "chainbench_txpool_inspect": {
-          "owner": "chainbench",
-          "description": "Transaction pool status (pending/queued counts) across all running nodes or a specific node.",
-          "input": { "properties": { "node": { "type": "integer" } } }
-        },
-        "chainbench_node_rpc": {
-          "owner": "chainbench",
-          "description": "Send a JSON-RPC call directly to a specific node and return the response (e.g. eth_blockNumber, eth_getBalance, net_peerCount).",
-          "input": { "properties": { "node": { "type": "integer" }, "method": { "type": "string" }, "params": { "type": "string" } }, "required": ["node", "method"] }
-        },
-        "chainbench_consensus_status": {
-          "owner": "chainbench",
-          "description": "WBFT consensus activity statistics over a block range: validator participation, block-authoring distribution, round stability, seal signature counts.",
-          "input": { "properties": { "blocks": { "type": "integer" }, "node": { "type": "integer" } } }
-        },
-        "chainbench_consensus_health": {
-          "owner": "chainbench",
-          "description": "Quick consensus health check across all running nodes: block production, sync status, validator agreement, round stability.",
-          "input": { "properties": {} }
-        },
-        "chainbench_consensus_validators": {
-          "owner": "chainbench",
-          "description": "WBFT validator set at a specific block (validator addresses and count). Omit block for latest.",
-          "input": { "properties": { "block": { "type": "integer" }, "node": { "type": "integer" } } }
+          "description": "List the validator/producer set via the chain's consensus RPC method.",
+          "input": { "properties": { "chain": { "type": "string" }, "rpc": { "type": "string" } } }
         },
         "chainbench_consensus_block_info": {
           "owner": "chainbench",
-          "description": "Decoded WBFT extra data from a block header: consensus round, prepared/committed seals, RANDAO reveal, gas tip, epoch info.",
-          "input": { "properties": { "block": { "type": "integer" }, "node": { "type": "integer" } }, "required": ["block"] }
+          "description": "Block header info (number, hash, miner, timestamp, tx count, gas).",
+          "input": { "properties": { "block": { "type": "string" }, "rpc": { "type": "string" } } }
         },
-        "chainbench_network_partition": {
+        "chainbench_consensus_health": {
           "owner": "chainbench",
-          "description": "Create or heal a network partition between two node groups (admin_removePeer / admin_addPeer) to test BFT consensus under splits.",
-          "input": { "properties": { "action": { "type": "string" }, "group_a": { "type": "array" }, "group_b": { "type": "array" } }, "required": ["action", "group_a", "group_b"] }
+          "description": "Quick consensus health verdict (not syncing + past genesis).",
+          "input": { "properties": { "rpc": { "type": "string" } } }
         },
-        "chainbench_network_peers": {
+        "chainbench_consensus_status": {
           "owner": "chainbench",
-          "description": "Peer connectivity for all running nodes or a specific node: peer count, connected peer IDs, topology overview.",
-          "input": { "properties": { "node": { "type": "integer" } } }
+          "description": "Consensus snapshot: head block, chain id, peers, syncing, validator count.",
+          "input": { "properties": { "chain": { "type": "string" }, "rpc": { "type": "string" } } }
         },
-        "chainbench_network_topology": {
+        "chainbench_contract_call": {
           "owner": "chainbench",
-          "description": "Set a P2P topology for testing: 'full-mesh', 'hub-spoke' (via hub node), or 'ring'. Useful for testing consensus under restricted connectivity.",
-          "input": { "properties": { "topology": { "type": "string" }, "hub": { "type": "integer" } }, "required": ["topology"] }
+          "description": "Read-only contract call (eth_call), returning the 0x-hex result.",
+          "input": { "properties": { "data": { "type": "string" }, "rpc": { "type": "string" }, "to": { "type": "string" } } }
         },
-        "chainbench_log_search": {
+        "chainbench_contract_deploy": {
           "owner": "chainbench",
-          "description": "Search node log files for a grep-compatible regex pattern; returns matching log lines. Omit node to search all nodes.",
-          "input": { "properties": { "pattern": { "type": "string" }, "node": { "type": "integer" } }, "required": ["pattern"] }
+          "description": "Deploy a contract from creation bytecode, returning the tx hash and contract address.",
+          "input": { "properties": { "bytecode": { "type": "string" }, "chain": { "type": "string" }, "from_key": { "type": "string" }, "rpc": { "type": "string" }, "value": { "type": "string" } } }
+        },
+        "chainbench_faucet": {
+          "owner": "chainbench",
+          "description": "Send funds from a genesis-allocated key to an account.",
+          "input": { "properties": { "amount": { "type": "string" }, "chain": { "type": "string" }, "from_key": { "type": "string" }, "rpc": { "type": "string" }, "to": { "type": "string" } } }
+        },
+        "chainbench_file_upload": {
+          "owner": "chainbench",
+          "description": "Upload accepted local files to a workspace target, checking SHA256 before and after transfer and setting an octal permission mode.",
+          "input": { "properties": { "docker": { "type": "boolean" }, "forceUpload": { "type": "boolean" }, "localPaths": { "type": "array" }, "mode": { "type": "string" }, "purpose": { "type": "string" }, "remote": { "type": "string" }, "server": { "type": "string" }, "serverLogins": { "type": "string" }, "serverSet": { "type": "string" }, "sha256": { "type": "string" }, "workspaceConfig": { "type": "string" } } }
+        },
+        "chainbench_hardfork": {
+          "owner": "chainbench",
+          "description": "Plan (and optionally execute) a chain hardfork: swap the node binary at a fork block, keeping node data.",
+          "input": { "properties": { "block": { "type": "integer" }, "execute": { "type": "boolean" }, "toBinary": { "type": "string" }, "toChain": { "type": "string" }, "workspaceDir": { "type": "string" } } }
+        },
+        "chainbench_keyring_add": {
+          "owner": "chainbench",
+          "description": "Add identities to an existing ring, keeping the ones already there.",
+          "input": { "properties": { "balance": { "type": "string" }, "count": { "type": "number" }, "docker": { "type": "boolean" }, "keyringDir": { "type": "string" }, "password": { "type": "string" }, "serverSet": { "type": "string" }, "validators": { "type": "number" }, "withBls": { "type": "boolean" } } }
+        },
+        "chainbench_keyring_import": {
+          "owner": "chainbench",
+          "description": "Bring an existing key into a ring, from a path here or on another host.",
+          "input": { "properties": { "docker": { "type": "boolean" }, "expectAddress": { "type": "string" }, "from": { "type": "string" }, "fromRing": { "type": "string" }, "hdAccount": { "type": "number" }, "hdChange": { "type": "number" }, "hdCoinType": { "type": "number" }, "hdIndex": { "type": "number" }, "keyringDir": { "type": "string" }, "mnemonic": { "type": "string" }, "name": { "type": "string" }, "passphrase": { "type": "string" }, "password": { "type": "string" }, "privateKey": { "type": "string" }, "serverSet": { "type": "string" }, "withBls": { "type": "boolean" } } }
+        },
+        "chainbench_keyring_list": {
+          "owner": "chainbench",
+          "description": "List a ring's identities: label, address, whether it validates, and whether it has BLS material.",
+          "input": { "properties": { "docker": { "type": "boolean" }, "keyringDir": { "type": "string" }, "serverSet": { "type": "string" }, "verify": { "type": "boolean" } } }
+        },
+        "chainbench_keyring_new": {
+          "owner": "chainbench",
+          "description": "Create a ring of node identities: keys, derived addresses, optional BLS material, keystores, and the index the harness reads.",
+          "input": { "properties": { "balance": { "type": "string" }, "count": { "type": "number" }, "docker": { "type": "boolean" }, "keyringDir": { "type": "string" }, "password": { "type": "string" }, "serverSet": { "type": "string" }, "validators": { "type": "number" }, "withBls": { "type": "boolean" } } }
+        },
+        "chainbench_keyring_show": {
+          "owner": "chainbench",
+          "description": "Show one identity's public material: address, devp2p public key, and BLS key with its proof of possession.",
+          "input": { "properties": { "docker": { "type": "boolean" }, "keyringDir": { "type": "string" }, "name": { "type": "string" }, "serverSet": { "type": "string" } } }
+        },
+        "chainbench_log": {
+          "owner": "chainbench",
+          "description": "Search a workspace's per-node logs (workspaceDir/logs).",
+          "input": { "properties": { "level": { "type": "string" }, "limit": { "type": "integer" }, "node": { "type": "integer" }, "pattern": { "type": "string" }, "regexp": { "type": "boolean" }, "workspaceDir": { "type": "string" } } }
         },
         "chainbench_log_timeline": {
           "owner": "chainbench",
-          "description": "Consensus event timeline from all node logs: block proposals, votes, commits, and view changes ordered by timestamp.",
+          "description": "Merge per-node logs into one chronological timeline.",
+          "input": { "properties": { "level": { "type": "string" }, "limit": { "type": "integer" }, "node": { "type": "integer" }, "pattern": { "type": "string" }, "regexp": { "type": "boolean" }, "workspaceDir": { "type": "string" } } }
+        },
+        "chainbench_network_attach": {
+          "owner": "chainbench",
+          "description": "Probe an RPC endpoint and save it as a named attached network.",
+          "input": { "properties": { "auth": { "type": "object" }, "name": { "type": "string" }, "override": { "type": "string" }, "rpc": { "type": "string" }, "state_dir": { "type": "string" } } }
+        },
+        "chainbench_network_detach": {
+          "owner": "chainbench",
+          "description": "Remove a saved attached network.",
+          "input": { "properties": { "name": { "type": "string" }, "state_dir": { "type": "string" } } }
+        },
+        "chainbench_network_info": {
+          "owner": "chainbench",
+          "description": "Show a saved attached network's nodes.",
+          "input": { "properties": { "name": { "type": "string" }, "state_dir": { "type": "string" } } }
+        },
+        "chainbench_network_list": {
+          "owner": "chainbench",
+          "description": "List saved attached networks.",
+          "input": { "properties": { "state_dir": { "type": "string" } } }
+        },
+        "chainbench_network_peers": {
+          "owner": "chainbench",
+          "description": "Report a node's peer count and connected peers (if admin is enabled).",
+          "input": { "properties": { "rpc": { "type": "string" } } }
+        },
+        "chainbench_network_topology": {
+          "owner": "chainbench",
+          "description": "Per-node reachability and peer count for a saved network.",
+          "input": { "properties": { "name": { "type": "string" }, "state_dir": { "type": "string" } } }
+        },
+        "chainbench_node_reset": {
+          "owner": "chainbench",
+          "description": "Stop one non-producing node of a composed network, initialise its datadir again at genesis and leave it stopped.",
+          "input": { "properties": { "index": { "type": "integer" }, "workspaceDir": { "type": "string" } } }
+        },
+        "chainbench_node_rpc": {
+          "owner": "chainbench",
+          "description": "Call an arbitrary JSON-RPC method on a node and return the raw result.",
+          "input": { "properties": { "method": { "type": "string" }, "params": { "type": "array" }, "rpc": { "type": "string" } } }
+        },
+        "chainbench_node_start": {
+          "owner": "chainbench",
+          "description": "Relaunch a single stopped node of a composed network by 1-based index, recording its new PID.",
+          "input": { "properties": { "index": { "type": "integer" }, "workspaceDir": { "type": "string" } } }
+        },
+        "chainbench_node_stop": {
+          "owner": "chainbench",
+          "description": "Stop a single node of a composed network by 1-based index, leaving the others running (for sync-gap/failover tests).",
+          "input": { "properties": { "index": { "type": "integer" }, "workspaceDir": { "type": "string" } } }
+        },
+        "chainbench_node_swap": {
+          "owner": "chainbench",
+          "description": "Relaunch one node of a composed network on a different binary and/or configuration, keeping its datadir and genesis.",
+          "input": { "properties": { "args": { "type": "array" }, "binary": { "type": "string" }, "config": { "type": "array" }, "genesisOverlay": { "type": "string" }, "index": { "type": "integer" }, "purpose": { "type": "string" }, "workspaceDir": { "type": "string" } } }
+        },
+        "chainbench_remote_rpc": {
+          "owner": "chainbench",
+          "description": "Call a JSON-RPC method on a saved attached network's endpoint, using its stored auth.",
+          "input": { "properties": { "method": { "type": "string" }, "name": { "type": "string" }, "node": { "type": "integer" }, "params": { "type": "array" }, "state_dir": { "type": "string" } } }
+        },
+        "chainbench_report": {
+          "owner": "chainbench",
+          "description": "Read a run's report from a session directory.",
+          "input": { "properties": { "all": { "type": "boolean" }, "workspaceDir": { "type": "string" } } }
+        },
+        "chainbench_resource_access": {
+          "owner": "chainbench",
+          "description": "Check a server's SSH authentication and data-root permission without changing files or returning credentials.",
+          "input": { "properties": { "dataRoot": { "type": "string" }, "docker": { "type": "boolean" }, "server": { "type": "string" }, "serverLogins": { "type": "string" }, "serverSet": { "type": "string" } } }
+        },
+        "chainbench_resource_inspect": {
+          "owner": "chainbench",
+          "description": "Observe a target's physical identity, files, bounded log bytes or recorded process without changing it.",
+          "input": { "properties": { "request": { "type": "object" }, "serverLogins": { "type": "string" } } }
+        },
+        "chainbench_resource_plan": {
+          "owner": "chainbench",
+          "description": "Compute the placement a network shape would get, without composing anything: deterministic host and port assignment for the requested validators and endpoints.",
+          "input": { "properties": { "all_servers": { "type": "boolean" }, "bp": { "type": "number" }, "chain": { "type": "string" }, "en": { "type": "number" }, "server": { "type": "string" }, "serverSet": { "type": "string" } } }
+        },
+        "chainbench_resource_pool": {
+          "owner": "chainbench",
+          "description": "Show the addresses and port slots a network may be composed from: hosts, slots per host, total capacity, how many a workspace already uses, and where the port plan came from.",
+          "input": { "properties": { "workspaceDir": { "type": "string" } } }
+        },
+        "chainbench_run": {
+          "owner": "chainbench",
+          "description": "Run DSL test specs and report the verdict.",
+          "input": { "properties": { "allServers": { "type": "boolean" }, "artifactRoot": { "type": "string" }, "attach": { "type": "boolean" }, "baseDir": { "type": "string" }, "binary": { "type": "string" }, "binaryFor": { "type": "object" }, "bp": { "type": "integer" }, "chain": { "type": "string" }, "chainId": {}, "chainPresets": { "type": "array" }, "dataDir": { "type": "string" }, "docker": { "type": "boolean" }, "keepUp": { "type": "boolean" }, "keysDir": { "type": "string" }, "networkId": { "type": "integer" }, "noNodeControl": { "type": "boolean" }, "noSkips": { "type": "boolean" }, "plan": { "type": "boolean" }, "readOnlyKeys": { "type": "boolean" }, "rpc": { "type": "array" }, "server": { "type": "string" }, "serverLogins": { "type": "string" }, "serverSet": { "type": "string" }, "spec": { "type": "string" }, "specs": { "type": "array" }, "suite": { "type": "boolean" }, "waitBlocks": { "type": "integer" }, "workspaceConfig": { "type": "string" } } }
+        },
+        "chainbench_status": {
+          "owner": "chainbench",
+          "description": "Report a workspace's node set (chain, network, and each node's role/rpc/pid).",
+          "input": { "properties": { "workspaceDir": { "type": "string" } } }
+        },
+        "chainbench_stop": {
+          "owner": "chainbench",
+          "description": "Stop a composed network's nodes (by the pids its workspace records).",
+          "input": { "properties": { "workspaceDir": { "type": "string" } } }
+        },
+        "chainbench_test_list": {
+          "owner": "chainbench",
+          "description": "List the runnable DSL test cases under a directory (recursively): path, id, chain, description.",
+          "input": { "properties": { "dir": { "type": "string" } } }
+        },
+        "chainbench_tx_send": {
+          "owner": "chainbench",
+          "description": "Sign and send a transaction to an address (optionally with calldata).",
+          "input": { "properties": { "chain": { "type": "string" }, "data": { "type": "string" }, "from_key": { "type": "string" }, "rpc": { "type": "string" }, "to": { "type": "string" }, "value": { "type": "string" } } }
+        },
+        "chainbench_tx_wait": {
+          "owner": "chainbench",
+          "description": "Wait for a transaction receipt and return it as JSON.",
+          "input": { "properties": { "hash": { "type": "string" }, "rpc": { "type": "string" }, "timeout_seconds": { "type": "integer" } } }
+        },
+        "chainbench_txpool": {
+          "owner": "chainbench",
+          "description": "Report a node's transaction pool status (pending/queued counts).",
+          "input": { "properties": { "rpc": { "type": "string" } } }
+        },
+        "chainbench_v1_common_chains_hardforks": {
+          "owner": "chainbench",
+          "description": "[common (all chains)] List a chain's genesis hardforks in activation order.",
+          "input": { "properties": { "chain": { "type": "string" } } }
+        },
+        "chainbench_v1_common_chains_info": {
+          "owner": "chainbench",
+          "description": "[common (all chains)] Show one chain's manifest facts (family, binary, chain id, namespace, capabilities).",
+          "input": { "properties": { "chain": { "type": "string" } } }
+        },
+        "chainbench_v1_common_chains_list": {
+          "owner": "chainbench",
+          "description": "[common (all chains)] List the chains chainbench supports (id, consensus family, binary, chain id, RPC namespace).",
           "input": { "properties": {} }
         },
-        "chainbench_events_get": {
+        "chainbench_v1_stablenet_governance_approve_proposal": {
           "owner": "chainbench",
-          "description": "Fetch event logs (eth_getLogs) with optional address / block-range / topics filtering. When abi + event are both given, each log is decoded server-side as decoded:{event,args}.",
-          "input": { "properties": { "network": { "type": "string" }, "address": { "type": "string" }, "from_block": { "type": ["string", "number"] }, "to_block": { "type": ["string", "number"] }, "topics": { "type": "array" }, "abi": { "type": "string" }, "event": { "type": "string" }, "node_id": { "type": "string" } }, "required": ["network"] }
+          "description": "[chain: stablenet] Build calldata to approve a governance proposal by id.",
+          "input": { "properties": { "id": { "type": "string" } } }
+        },
+        "chainbench_v1_stablenet_governance_cancel_proposal": {
+          "owner": "chainbench",
+          "description": "[chain: stablenet] Build calldata to cancel a governance proposal by id.",
+          "input": { "properties": { "id": { "type": "string" } } }
+        },
+        "chainbench_v1_stablenet_governance_claim_burn_refund": {
+          "owner": "chainbench",
+          "description": "[chain: stablenet] Build calldata to claim a burn refund.",
+          "input": { "properties": {} }
+        },
+        "chainbench_v1_stablenet_governance_disapprove_proposal": {
+          "owner": "chainbench",
+          "description": "[chain: stablenet] Build calldata to disapprove a governance proposal by id.",
+          "input": { "properties": { "id": { "type": "string" } } }
+        },
+        "chainbench_v1_stablenet_governance_execute_proposal": {
+          "owner": "chainbench",
+          "description": "[chain: stablenet] Build calldata to execute an approved governance proposal by id.",
+          "input": { "properties": { "id": { "type": "string" } } }
+        },
+        "chainbench_v1_stablenet_governance_proposal_status": {
+          "owner": "chainbench",
+          "description": "[chain: stablenet] Read a governance proposal's status from a live node (eth_call to GovMinter + decode).",
+          "input": { "properties": { "id": { "type": "string" }, "rpc": { "type": "string" } } }
+        },
+        "chainbench_v1_stablenet_governance_proposals": {
+          "owner": "chainbench",
+          "description": "[chain: stablenet] Build eth_call calldata to read a governance proposal by id (submit as a read-only call).",
+          "input": { "properties": { "id": { "type": "string" } } }
+        },
+        "chainbench_v1_stablenet_governance_propose_add_member": {
+          "owner": "chainbench",
+          "description": "[chain: stablenet] Build calldata to propose adding a governance member with a new quorum.",
+          "input": { "properties": { "member": { "type": "string" }, "new_quorum": { "type": "string" } } }
+        },
+        "chainbench_v1_stablenet_governance_propose_burn": {
+          "owner": "chainbench",
+          "description": "[chain: stablenet] Build calldata to propose a burn via the stablenet GovMinter.",
+          "input": { "properties": { "amount": { "type": "string" }, "from": { "type": "string" }, "memo": { "type": "string" }, "reference_id": { "type": "string" }, "timestamp": { "type": "string" }, "withdrawal_id": { "type": "string" } } }
+        },
+        "chainbench_v1_stablenet_governance_propose_mint": {
+          "owner": "chainbench",
+          "description": "[chain: stablenet] Build calldata to propose a mint via the stablenet GovMinter (0x-hex to submit with a tx).",
+          "input": { "properties": { "amount": { "type": "string" }, "bank_reference": { "type": "string" }, "beneficiary": { "type": "string" }, "deposit_id": { "type": "string" }, "memo": { "type": "string" }, "timestamp": { "type": "string" } } }
+        },
+        "chainbench_v1_wemix_bootstrap_plan": {
+          "owner": "chainbench",
+          "description": "[chain: wemix] Show the poa (wemix) bring-up sequence: init boot node -> start boot -> deploy governance -> init etcd -> start remaining nodes.",
+          "input": { "properties": {} }
+        },
+        "chainbench_validate": {
+          "owner": "chainbench",
+          "description": "Validate DSL test specs offline (no network, no writes) and report which are well-formed.",
+          "input": { "properties": { "baseDir": { "type": "string" }, "chain": { "type": "string" }, "spec": { "type": "string" }, "specs": { "type": "array" } } }
+        },
+        "chainbench_verify": {
+          "owner": "chainbench",
+          "description": "Verify an existing network is producing blocks and report node info.",
+          "input": { "properties": { "chain": { "type": "string" }, "rpc": { "type": "array" } } }
         }
       }
     }

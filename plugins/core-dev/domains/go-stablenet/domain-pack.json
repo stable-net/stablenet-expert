@@ -54,7 +54,7 @@
       { "id": "unit",  "kind": "builtin:unit_race" },
       { "id": "lint",  "kind": "builtin:lint" },
       { "id": "sec",   "kind": "builtin:gosec" },
-      { "id": "integ", "kind": "mcp:chainbench", "profile": "default", "oracle_enum": ["basic/tx-send", "basic/consensus"], "run_when": "prod_go_changed", "_run_when_doc": "Evaluator skips this stage when the diff has no non-test .go change (docs/test/tooling-only) — the node binary behavior is unchanged, so integration e2e is not informative. Override is forced when an e2e reproduction oracle needs a running chain. Omit run_when to always run." }
+      { "id": "integ", "kind": "mcp:chainbench", "oracle_enum": ["common/tx/CT-TX-001-value-transfer.json", "basic/07-basic-wbft-consensus.json"], "_oracle_doc": "Paths relative to $CHAINBENCH_DIR/tests/tc (DSL cases). They replace the retired shell-suite names basic/tx-send and basic/consensus (case ids basic-tx-send, basic-wbft-consensus). The two declare different networks, so the Evaluator runs them as separate chainbench_run calls (§7).", "run_when": "prod_go_changed", "_run_when_doc": "Evaluator skips this stage when the diff has no non-test .go change (docs/test/tooling-only) — the node binary behavior is unchanged, so integration e2e is not informative. Override is forced when an e2e reproduction oracle needs a running chain. Omit run_when to always run." }
     ]
   }
 }

@@ -98,7 +98,7 @@ Dispatch by `kind` (the stage bodies are §4–§7):
 | `builtin:unit_race` | §4 (unit + coverage + -race) | uses `ver.unit_test.*` |
 | `builtin:lint`      | §5 (lint & format) | |
 | `builtin:gosec`     | §6 (security scan) | |
-| `mcp:<tool>` (e.g. `mcp:chainbench`) | §7 (integration) | uses `stage.profile`/`stage.oracle_enum` |
+| `mcp:<tool>` (e.g. `mcp:chainbench`) | §7 (integration) | uses `stage.oracle_enum` (tests/tc case paths) |
 
 Skip rules (record, never fail the run):
 - a `kind` not implemented here → SKIP (log "unknown stage kind: {kind}").
@@ -162,9 +162,11 @@ if changed_test_funcs is non-empty:
   exit_code = $?
 else:
   # Prod code changed but the fix added/modified NO unit test — common for an e2e-tier bug whose
-  # oracle is the chainbench .sh. Nothing fix-owned to run per cycle; acceptance = the e2e oracle
+  # oracle is the chainbench DSL repro (01-setup + 02-symptom). Nothing fix-owned to run per cycle;
+  # acceptance = the e2e oracle
   # (§7.5c) and the broad regression = §8.0. Record unit (per-cycle) = PASS with the note
   # "no fix-owned unit tests; covered by the e2e oracle (§7.5c) + §8.0 affected-closure regression".
+  # (tier==e2e_go: the oracle is a chainbench Go e2e test, also run in §7.5c — same note.)
   # (If tier==simulation and there is no fix-owned test, that is a gap — the reproduction unit test
   #  should exist; flag it, do not silently PASS.)
 ```
@@ -315,21 +317,23 @@ bash: git -C {repo_root} checkout {branch}   # restore HEAD (fallback: the commi
 bash: git -C {repo_root} diff {repro_commit} HEAD -- {test_file}   → must be empty
 ```
 
-**tier == "e2e"** (chainbench `.sh` on the project-built binary) — the oracle needs a
-running multi-node chain, so it is run in the ChainBench stage. **Defer to §7.5c**
-(run after the §7.3 chain is up on the HEAD/fix binary). §7.5c produces `green_at_head`,
-`red_at_parent`, and the oracle-unmodified check; come back and apply the verdict below
-with those values. If `$CHAINBENCH_DIR` is unset or the chain could not start, this is a
-hard FAIL for a bugfix whose oracle is e2e (the spine could not be evaluated) → route the
-bug cycle with summary "e2e reproduction oracle could not be evaluated".
+**tier == "e2e"** (two chainbench DSL cases, `01-setup.json` + `02-symptom.json` under
+`{cases_dir}`, run on the project-built binary) or **tier == "e2e_go"** (a gated Go test in
+chainbench `tests/e2e/`, for process-lifecycle symptoms the DSL cannot express) — the oracle
+needs a running multi-node chain, so it is run in the ChainBench stage. **Defer to §7.5c**.
+§7.5c produces `green_at_head`, `red_at_parent`, and the oracle-unmodified check; come back and
+apply the verdict below with those values. If `$CHAINBENCH_DIR` is unset or the network could
+not be composed, this is a hard FAIL for a bugfix whose oracle is e2e (the spine could not be
+evaluated) → route the bug cycle with summary "e2e reproduction oracle could not be evaluated".
 
 **Reproduction verdict (both tiers):**
 - `green_at_head == false` → the fix does NOT resolve the symptom. `reproduction_verdict =
   FAIL`, reason **"bug not fixed"** (the root cause itself may be wrong). Set unit_test FAIL,
   summary "reproduction still RED — bug not fixed", route the bug cycle **to the Analyzer**
   (§3b RE-ANALYZE: re-diagnose what the fix missed).
-- oracle file changed since RED (simulation: non-empty `{test_file}` diff; e2e: non-empty
-  `git -C $CHAINBENCH_DIR diff -- {chainbench_test_file}`) → **false GREEN** (the oracle was
+- oracle file changed since RED (simulation: non-empty `{test_file}` diff; e2e: a case file's
+  sha256 differs from `reproduction.json.cases_sha256`; e2e_go: non-empty
+  `git -C $CHAINBENCH_DIR diff -- {test_file}`; see §7.5c) → **false GREEN** (the oracle was
   changed to pass) → `reproduction_verdict = FAIL`, summary "reproduction test was modified".
 - `red_at_parent == false` → the test passed even before the fix (weak oracle, did not
   prove the bug) → WARN (not a hard FAIL).
@@ -343,7 +347,7 @@ mean the fix is sound. That is §4.8's job.
 
 **Run only when `reproduction_verdict == PASS`** (no GREEN → the question "is the fix sound?"
 is moot; §4.7 already routed it). Skip entirely for features (no reproduction.json). For
-`tier=="simulation"` evaluate here; for `tier=="e2e"` the reproduction verdict is known only
+`tier=="simulation"` evaluate here; for `tier=="e2e"`/`"e2e_go"` the reproduction verdict is known only
 after §7.5c, so apply this verdict there (§7.5c tail). This verdict asks the *separate*
 question: given the symptom stopped, is the fix actually correct — or did it mask the symptom,
 overfit the oracle, or leave a sibling path broken?
@@ -507,15 +511,15 @@ defensive coding, not data exfiltration.
 **Load the chainbench tools first (deferred plugin MCP tools).** They are exposed
 as `mcp__plugin_core-dev_chainbench__*` with schemas that load on demand. Run
 ToolSearch once before the pre-flight check:
-`ToolSearch "select:mcp__plugin_core-dev_chainbench__chainbench_init,mcp__plugin_core-dev_chainbench__chainbench_start,mcp__plugin_core-dev_chainbench__chainbench_status,mcp__plugin_core-dev_chainbench__chainbench_test_run,mcp__plugin_core-dev_chainbench__chainbench_report,mcp__plugin_core-dev_chainbench__chainbench_failure_context,mcp__plugin_core-dev_chainbench__chainbench_log_search,mcp__plugin_core-dev_chainbench__chainbench_stop"`.
+`ToolSearch "select:mcp__plugin_core-dev_chainbench__chainbench_validate,mcp__plugin_core-dev_chainbench__chainbench_run,mcp__plugin_core-dev_chainbench__chainbench_status,mcp__plugin_core-dev_chainbench__chainbench_report,mcp__plugin_core-dev_chainbench__chainbench_log,mcp__plugin_core-dev_chainbench__chainbench_log_timeline,mcp__plugin_core-dev_chainbench__chainbench_stop"`.
 
 Confirm the chainbench MCP exposes the tool subset declared in
 `scripts/contract/agent-mcp.schema.json` before the first call:
 
 ```
 list tools available to this Agent. Compare to the expected names:
-  expected = [chainbench_init, chainbench_start, chainbench_status,
-              chainbench_test_run, chainbench_report, chainbench_stop]
+  expected = [chainbench_validate, chainbench_run, chainbench_status,
+              chainbench_report, chainbench_log, chainbench_stop]
 missing = expected − available
 
 if missing is non-empty:
@@ -531,6 +535,18 @@ if missing is non-empty:
   skip §7.1–§7.6
 ```
 
+(An e2e reproduction oracle cannot be SKIPPED this way: §4.7 already treats an unevaluable
+e2e oracle as a hard FAIL.)
+
+All chainbench calls below share these conventions:
+- `spec`/`specs` take the case **JSON text**, not a path: `Read` the file and pass its content.
+  `baseDir` is the directory the case's `chainPreset` id is resolved from.
+- `chainbench_run` returns a **tool error whenever any case fails or is blocked**. That error
+  is a normal result here, not a tool failure: parse its text, which has one
+  `{seq} {id} {status}` line per case, a `pass=N fail=N blocked=N skip=N` line, and a
+  `session: {path}` line. Only an error without those lines is a tool failure.
+- `dataDir` of `chainbench_run` is the same directory the node tools take as `workspaceDir`.
+
 ### 7.0b Change-relevance gate (skip ChainBench when the binary can't have changed)
 
 ChainBench builds the node binary and runs a multi-node chain — pure waste when the diff
@@ -541,9 +557,10 @@ change). Gate the `mcp:chainbench` stage on its pack `run_when` predicate before
 run_when = stage.run_when           # from the pack (go-stablenet integ stage: "prod_go_changed")
 prod_go = bash: git -C {repo_root} diff main...HEAD --name-only '*.go' | grep -v '_test\.go$'
 
-# Forced-on exception: an e2e reproduction oracle needs a running chain (§7.5c piggybacks on
-# §7.1–§7.3), so it must run regardless of run_when.
-e2e_oracle = (reproduction.json exists AND reproduction.json.tier == "e2e")
+# Forced-on exception: an e2e reproduction oracle needs a running chain (§7.5c uses the §7.1
+# binary and composes its own network), so it must run regardless of run_when. When only the
+# oracle forces the stage on, run §7.1 and §7.5c and skip the integration suite (§7.2–§7.5).
+e2e_oracle = (reproduction.json exists AND reproduction.json.tier in ("e2e", "e2e_go"))
 
 if run_when == "prod_go_changed" AND prod_go is EMPTY AND NOT e2e_oracle:
   result.status = "SKIPPED"
@@ -586,202 +603,176 @@ else:
 
 Build budget (fallback only): 5 minutes. Use the agent's wall-clock to enforce.
 
-### 7.2 Network init
+### 7.2 Integration suite: compose the network and run the cases
+
+The integration oracle is a set of chainbench DSL cases (`tests/tc`). `chainbench_run` in
+compose mode builds the network the cases declare, starts it on the §7.1 binary, runs the
+cases, and reports a verdict per case. Block production and cross-node agreement are
+asserted by the cases themselves (`waitBlock`, `blockAdvance`, `sameBlockHash`), so there is
+no separate status-polling loop.
 
 ```
-mcp__plugin_core-dev_chainbench__chainbench_init({
-  profile: "default",          # default.yaml IS the go-stablenet/stablenet-adapter
-                               # profile; there is no "go-stablenet" profile.
-  binary_path: binary_path,    # resolved in §7.1 (implementer artifact or fallback)
-  project_root: repo_root,
-})
-```
+CB     = bash: echo "$CHAINBENCH_DIR"          # unset → stage FAIL "CHAINBENCH_DIR unset"
+cases  = stage.oracle_enum                      # case paths relative to {CB}/tests/tc,
+                                                # e.g. "common/tx/CT-TX-001-value-transfer.json"
+if any entry of cases does not end in ".json":
+  # A catalog name like "basic/tx-send" names the retired shell suite (chainbench e0bae8f2).
+  result.status  = "SKIPPED"
+  result.summary = "integration oracle_enum uses retired chainbench catalog names; update the
+                    domain pack's mcp:chainbench stage to tests/tc case paths"
+  skip to §7.5c (a reproduction oracle still runs)
 
-Node count, consensus engine, and genesis config come from the profile, not from
-init args. Setup budget: 2 minutes.
+for each c in cases: specs += Read({CB}/tests/tc/{c})
+mcp__plugin_core-dev_chainbench__chainbench_validate({ specs })   # offline; any invalid → stage FAIL
+                                                                    #   naming the case, no network started
 
-### 7.3 Start + stabilize
-
-```
 # P5: snapshot pre-existing node processes BEFORE starting, so §7.6 cleanup can
 # scope itself to only what THIS run starts and never kill a developer's instance.
 bash: pgrep -f 'gstable|wbft-node' > {workspace_dir}/logs/eval-node-prepids.txt 2>/dev/null || true
 
-mcp__plugin_core-dev_chainbench__chainbench_start()
-
-# Poll for stabilization. Budget: 60 seconds for the first block,
-# then 60 seconds of continuous block production.
-ok_first_block = false
-ok_steady = false
-
-for t in 0..60s, step=2s:
-  status = mcp__plugin_core-dev_chainbench__chainbench_status()
-  if status.height >= 1: ok_first_block = true; break
-
-if not ok_first_block:
-  result.status = "FAIL"
-  result.summary = "no block produced within 60s of network start"
-  goto §7.6 cleanup
-
-baseline = status.height
-for t in 0..60s, step=5s:
-  status = mcp__plugin_core-dev_chainbench__chainbench_status()
-  # Steady if height grows and all nodes agree on the head
-  if status.height > baseline AND status.consensus_consistency == true:
-    ok_steady = true; break
-
-if not ok_steady:
-  result.status = "FAIL"
-  result.summary = "block production did not stabilize within 60s"
-  goto §7.6 cleanup
+res = mcp__plugin_core-dev_chainbench__chainbench_run({
+  specs, suite: true,
+  baseDir: "{CB}/tests/tc",
+  dataDir: "{workspace_dir}/chain-integ",
+  binary:  binary_path,                 # resolved in §7.1
+})
 ```
 
-### 7.4 Block production monitoring (early-exit, ≤2 minutes)
+The cases' common `chainPreset` (e.g. `stablenet-bp4`) fixes node count, consensus engine
+and genesis; `stage.profile` is not used. Cases that declare different networks cannot run
+as one suite (chainbench refuses them before composing); split them into separate
+`chainbench_run` calls, each with its own `dataDir`. Budget: setup + run 6 minutes.
 
-go-stablenet's block time is ~1s. A healthy chain proves itself in ~40 blocks; only a *sick*
-chain needs the full window. So sample as before but **exit as soon as the health verdict is
-decided** — don't burn wall-clock re-confirming a chain that is already provably fine (this was
-the fixed-2-minute waste). Two early exits, one hard cap:
-
-```
-ENOUGH_BLOCKS = 40      # ~40s of ~1s blocks: enough to see drift / empty runs / a violation
-HARD_CAP      = 120s    # unchanged upper bound for a chain that never gets healthy
-
-metrics = sample every 5s, up to HARD_CAP:
-  status.height, status.avg_block_interval_ms,
-  status.empty_block_ratio, status.consensus_consistency
-
-  # EARLY FAIL — a violation is decisive; do not wait out the window:
-  if status.consensus_consistency == false OR status.max_block_interval_ms >= 5000:
-    # confirm it is a real fault, not a sampling blip, via the node logs (§7.4b):
-    if logs show a consensus/panic/fatal error → status="FAIL"; break
-  # EARLY PASS — a clearly healthy chain needs no more samples:
-  if (height - baseline) >= ENOUGH_BLOCKS AND consistency_violations == 0
-     AND max_block_interval_ms < 5000:
-    status="PASS"; break
-
-aggregate over the samples actually taken:
-  total_blocks, avg_block_interval_ms, max_block_interval_ms,
-  empty_block_ratio, consistency_violations  (any sample with consensus_consistency == false)
-
-status = "PASS" if consistency_violations == 0 AND max_block_interval_ms < 5000
-       else "FAIL"   # (already set by an early exit above when decided)
-```
-
-### 7.4b Log-based fast verification (cheap early signal)
-
-Metrics tell you *that* a chain is unhealthy; the logs tell you *early* and *why* — cheaper than
-polling status to the cap. Use them both to shorten a FAIL and to corroborate a suspected one:
+### 7.3 Read the verdict
 
 ```
-# On any suspected fault (early-FAIL branch above) OR once at end of a FAIL window:
-hits = mcp__plugin_core-dev_chainbench__chainbench_log_search(
-         { pattern: "panic|fatal|consensus.*(stall|halt|fork)|view-?change.*timeout|apply.*error",
-           level: "error", since: <window_start> })
-if hits non-empty:
-  save first ~20 to {workspace_dir}/logs/eval-chainbench-logsignal.txt
-  ctx = mcp__plugin_core-dev_chainbench__chainbench_failure_context()   # per-node height, tails
-  → this is the authoritative "why" for the FAIL; record it in result.summary.
-# A clean log_search on a metrics-PASS chain corroborates PASS (no wait added).
-```
-(`log_search`/`failure_context` are already granted to the Evaluator. This replaces waiting the
-full window to "be sure" — a decisive log line ends the stage immediately.)
-
-### 7.5 Transaction tests
-
-Run the built-in transaction test by its `category/name` catalog path (the tool
-validates the shape `^[a-zA-Z0-9_\-]+(\/[a-zA-Z0-9_\-]+)*$`):
-
-```
-mcp__plugin_core-dev_chainbench__chainbench_test_run({ test: "basic/tx-send", format: "text" })
-```
-
-Run additional catalog tests as the ticket scope warrants (e.g.
-`basic/consensus` for block production, `basic/txpool-propagation`). The
-authoritative pass/fail comes from the report parse in §7.5b, not from scraping
-this text output.
-
-### 7.5b Parse the JSON report
-
-```
-report = mcp__plugin_core-dev_chainbench__chainbench_report({ format: "json" })
-# Expected shape:
-#   { summary: { total_tests, passed, failed, assertions: { passed, failed } },
-#     tests: [ { status, pass, fail, ... } ] }
-
-count_pass = report.summary.passed
-count_fail = report.summary.failed
+parse res (see §7.0 conventions):
+  per_case = [{seq, id, status}]       # status: PASS | FAIL | BLOCKED | SKIP
+  counts   = {pass, fail, blocked, skip}
+  session  = "{session path}"
 
 stage4.status =
-  "FAIL" if §7.4 status FAIL OR count_fail > 0 OR build failed
-  "PASS" otherwise
+  "FAIL" if counts.fail > 0 OR counts.blocked > 0 OR build failed
+  "PASS" otherwise                      # SKIP alone does not fail the stage; list it in the report
 
-# On failure, capture diagnostics for the bug cycle:
-if count_fail > 0:
-  ctx = mcp__plugin_core-dev_chainbench__chainbench_failure_context()   # per-node height, logs
-  save ctx into {workspace_dir}/logs/eval-chainbench-failure.json
+if FAIL:
+  report = mcp__plugin_core-dev_chainbench__chainbench_report({ workspaceDir: session })
+  save report into {workspace_dir}/logs/eval-chainbench-failure.json
 ```
 
-### 7.5c e2e reproduction GREEN gate (only when reproduction.json.tier == "e2e")
+### 7.4 Log-based verification (cheap "why")
 
-This is the §4.7 deferral for an e2e oracle. The §7.1–§7.3 chain is already running on the
-**HEAD (fix) binary**, so the GREEN check piggybacks on it — **zero extra builds or restarts**
-by default. The RED side is taken from the Analyzer's authoring-time proof, not re-proved here.
+The case verdict says *that* the chain misbehaved; the node logs say *why*:
 
 ```
-read reproduction.json → { chainbench_test, chainbench_test_file, red_confirmed }
+# On any FAIL/BLOCKED case:
+hits = mcp__plugin_core-dev_chainbench__chainbench_log({
+         workspaceDir: "{workspace_dir}/chain-integ",
+         pattern: "panic|fatal|consensus.*(stall|halt|fork)|view-?change.*timeout|apply.*error",
+         regexp: true, level: "error", limit: 20 })
+if hits non-empty:
+  save them to {workspace_dir}/logs/eval-chainbench-logsignal.txt
+  timeline = mcp__plugin_core-dev_chainbench__chainbench_log_timeline({ workspaceDir: "{workspace_dir}/chain-integ" })
+  → this is the authoritative "why" for the FAIL; record it in result.summary.
+# A clean log search on a PASS suite corroborates PASS (no wait added).
+```
+
+### 7.5 Stop the integration network
+
+```
+mcp__plugin_core-dev_chainbench__chainbench_stop({ workspaceDir: "{workspace_dir}/chain-integ" })
+```
+
+The reproduction oracle (§7.5c) declares its own network, so it composes separately rather
+than reusing this one.
+
+### 7.5c e2e reproduction GREEN gate (only when reproduction.json.tier is "e2e" or "e2e_go")
+
+This is the §4.7 deferral for an e2e oracle. It runs regardless of the §7.0b relevance gate.
+
+**tier == "e2e"** (DSL cases):
+
+```
+read reproduction.json → { cases_dir, setup_case, symptom_case, symptom_assertion,
+                           binary_build_cmd, red, cases_sha256? }
 CB = bash: echo "$CHAINBENCH_DIR"      # unset → §4.7 already FAILed this as unevaluable
 
-# GREEN at HEAD — run ONLY the reproduction test against the already-running fix-binary chain
-# (no rebuild, no restart — reuse §7.1–§7.3):
-res = chainbench_test_run({ test: chainbench_test, format: "jsonl" })
-green_at_head = (res passed)           # confirm via chainbench_report parse, not text scrape
+# Oracle-unmodified — the fix (in go-stablenet) must not have touched the chainbench cases.
+# The cases are never committed (untracked in the chainbench tree), so `git diff` cannot see
+# an edit to them. The check is therefore a content hash recorded by the Analyzer at RED time:
+for f in (setup_case, symptom_case):
+  now = bash: shasum -a 256 "{cases_dir}/{f}" | cut -d' ' -f1
+  if cases_sha256 present AND now != cases_sha256[f]:  oracle_modified = true
+if cases_sha256 absent:
+  oracle_check = "unavailable"          # WARN in the report: "no cases_sha256 recorded by the
+                                        # Analyzer — cannot prove the oracle is unmodified"
+
+specs = [Read({cases_dir}/{setup_case}), Read({cases_dir}/{symptom_case})]
+mcp__plugin_core-dev_chainbench__chainbench_validate({ specs })      # invalid → §4.7 FAIL (unevaluable)
+
+run_repro(binary) =
+  res = mcp__plugin_core-dev_chainbench__chainbench_run({
+          specs, suite: true, baseDir: cases_dir,
+          dataDir: "{workspace_dir}/chain", binary })
+  parse res per §7.0 → status of each case by its id, session
+  mcp__plugin_core-dev_chainbench__chainbench_stop({ workspaceDir: "{workspace_dir}/chain" })
+  return { setup: <status of setup case>, symptom: <status of symptom case>, session }
+
+# GREEN at HEAD — the §7.1 binary is already built from HEAD with binary_build_cmd:
+g = run_repro(binary_path)
+reproduction.json.green = { setup: g.setup, symptom: g.symptom, session: g.session }
+green_at_head = (g.setup == "PASS" AND g.symptom == "PASS")
+if g.setup != "PASS":
+  # The preconditions no longer hold on HEAD — the setup, not the symptom, failed.
+  green_at_head = false; summary note "setup case failed at HEAD — oracle could not exercise the symptom"
 if not green_at_head:
-  ctx = chainbench_failure_context();  save to {workspace_dir}/logs/eval-repro-e2e-failure.json
+  report = chainbench_report({ workspaceDir: g.session }); save to {workspace_dir}/logs/eval-repro-e2e-failure.json
 
-# Oracle-unmodified — the fix (in go-stablenet) must not have touched the chainbench oracle:
-bash: git -C "$CB" diff -- {chainbench_test_file}      → must be empty (else false GREEN)
-
-# RED re-confirm — DEFAULT: trust the Analyzer. It already proved THIS exact .sh oracle FAILs
-# on the UNFIXED tree (the base) when it authored it: reproduction.json.red_confirmed == true
-# with red_output on record. Re-proving it here would cost a full PARENT rebuild + a SECOND
-# chain restart (~build + ~90s stabilize) to re-establish a fact already proven. So:
-red_at_parent = reproduction.json.red_confirmed        # provenance: "proven at authoring (analyzer §5b)"
-
-# OPT-IN strict re-confirm — only when explicitly enabled (config.strict_repro_reconfirm == true,
-# OR retrieval_health.degraded == true where extra assurance is warranted). This is the ONLY path
-# that pays for a parent rebuild + restart:
-if strict_repro_reconfirm:
-  parent = states.IMPLEMENTATION.reproduction_commit (or state.config.base_ref;
-           last resort `git -C {repo_root} merge-base {default_branch} HEAD` where
-           default_branch = `git symbolic-ref --short refs/remotes/origin/HEAD` — never assume "main")
-  bash: git -C {repo_root} stash -u 2>/dev/null; git -C {repo_root} checkout {parent}
-  bash: cd {repo_root} && {ver.build.binary_cmd}       # go-stablenet: make gstable → {ver.build.artifact}
-  chainbench_restart({ binary_path: "{repo_root}/{ver.build.artifact}", project_root: {repo_root} })
-    # wait for blocks (reuse §7.3 stabilization budget)
-  red_at_parent = ( chainbench_test_run({ test: chainbench_test }) FAILED )
-  bash: git -C {repo_root} checkout {branch}; git -C {repo_root} stash pop 2>/dev/null
-  bash: cd {repo_root} && {ver.build.binary_cmd}        # restore the HEAD (fix) binary
+# RED at parent — re-prove the symptom FAILs without the fix:
+parent = states.IMPLEMENTATION.reproduction_commit (or state.config.base_ref;
+         last resort `git -C {repo_root} merge-base {default_branch} HEAD` where
+         default_branch = `git symbolic-ref --short refs/remotes/origin/HEAD` — never assume "main")
+bash: git -C {repo_root} stash -u 2>/dev/null; git -C {repo_root} checkout {parent}
+bash: cd {repo_root} && {binary_build_cmd}            # → {ver.build.artifact}
+p = run_repro("{repo_root}/{ver.build.artifact}")
+red_at_parent = (p.setup == "PASS" AND p.symptom == "FAIL")
+bash: git -C {repo_root} checkout {branch}; git -C {repo_root} stash pop 2>/dev/null
+bash: cd {repo_root} && {binary_build_cmd}            # restore the HEAD (fix) binary
 ```
-Hand `green_at_head`, `red_at_parent`, and the oracle-unmodified result back to §4.7's verdict.
-**Cost**: the default path adds no builds and no restarts (only the GREEN test run on the live
-chain); only the opt-in strict re-confirm pays for the parent rebuild + restart. The RED proof
-is not weakened — it is the Analyzer's recorded `red_confirmed` (gated true by state-machine
-§2.3 before this fix branch ever existed); the strict path merely re-proves it in-evaluator.
+
+**tier == "e2e_go"** (gated Go test in chainbench `tests/e2e/`):
+
+```
+read reproduction.json → { test_name, test_file, run_cmd }
+bash: git -C "$CB" diff --quiet -- {test_file}        # non-empty diff → oracle_modified = true
+green_at_head = bash: cd "$CB" && GSTABLE_BIN={binary_path} {run_cmd}   → exit 0
+(same parent checkout + rebuild as above)
+red_at_parent = bash: cd "$CB" && GSTABLE_BIN={repo_root}/{ver.build.artifact} {run_cmd} → exit != 0
+(restore HEAD + rebuild as above)
+```
+
+Hand `green_at_head`, `red_at_parent`, and the oracle-unmodified result back to §4.7's verdict,
+and set `green_confirmed = green_at_head` in reproduction.json. **Cost**: one compose + run at
+HEAD, one parent rebuild, and one compose + run at the parent. The parent run is not optional:
+with untracked case files the Analyzer's RED is the only other evidence, and the parent run is
+what proves the passing HEAD run is a real red→green rather than a case that passes everywhere.
 
 Then, if `reproduction_verdict == PASS`, evaluate the **§4.8 fix-validity verdict** for the
 e2e oracle here (its diff-based checks 1/2/5 and the §4.6/regression results are all available
-by now) — for `tier=="e2e"` §4.8 is gated on this point, not on the Stage-1 pass.
+by now) — for `tier=="e2e"`/`"e2e_go"` §4.8 is gated on this point, not on the Stage-1 pass.
 
 ### 7.6 Cleanup (always runs)
 
 ```
 try:
-  mcp__plugin_core-dev_chainbench__chainbench_stop()
+  # Idempotent: stop every network this run composed (§7.5 and run_repro already stop
+  # theirs; this catches an early exit before they ran).
+  for ws in ("{workspace_dir}/chain-integ", "{workspace_dir}/chain"):
+    if ws exists: mcp__plugin_core-dev_chainbench__chainbench_stop({ workspaceDir: ws })
 finally:
   # Defensive net for leftovers chainbench_stop missed — but SCOPED to processes
   # THIS run started (P5). NEVER kill a pre-existing instance (a developer's local
-  # node) or this shell itself: only PIDs that match AND are absent from the §7.3
+  # node) or this shell itself: only PIDs that match AND are absent from the §7.2
   # pre-start snapshot AND are not $$/$PPID. Best-effort; never fails the run.
   bash: spare=" $(tr '\n' ' ' < {workspace_dir}/logs/eval-node-prepids.txt 2>/dev/null) $$ $PPID "
         for sig in TERM KILL; do
@@ -799,9 +790,9 @@ finally:
 
 Overall ChainBench budget: 12 minutes. If exceeded at any point, run §7.6
 immediately and set `result.status = "FAIL"` with `summary = "chainbench timeout"`.
-(Tightened from 20m: with the 2-minute monitor (§7.4) and the no-rebuild e2e GREEN path
-(§7.5c) the healthy spend is well under this — 12m fails a genuinely stuck chain faster.
-Component budgets stand: build fallback 5m (§7.1), setup 2m (§7.2), stabilize ~2m (§7.3).)
+The e2e reproduction gate (§7.5c) has its own budget of 15 minutes on top: one parent
+rebuild (5m) and two compose + run passes. Component budgets: build fallback 5m (§7.1),
+integration compose + run 6m (§7.2).
 
 ---
 

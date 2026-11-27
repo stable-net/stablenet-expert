@@ -539,10 +539,11 @@ The merge command checks: (1) PR approved, (2) all status checks succeeded,
 
 ### 9.6 `Evaluator Stage 4: ChainBench MCP interface mismatch`
 
-The expected tool names are the schema-declared set (`scripts/contract/agent-mcp.schema.json` —
-`chainbench_init`, `chainbench_start`,
-`chainbench_status`, `chainbench_test_run`, `chainbench_report`,
-`chainbench_stop`). If the chainbench server is unregistered or its names
+The expected tool names are the schema-declared set (`scripts/contract/agent-mcp.schema.json`,
+provider `chainbench`). The pipeline uses `chainbench_validate`, `chainbench_run`,
+`chainbench_node_swap`, `chainbench_log`, `chainbench_log_timeline`, `chainbench_report` and
+`chainbench_stop`. The schema's chainbench section is generated from the server's own
+`tools/list`, so regenerate it when chainbench changes rather than editing it by hand. If the chainbench server is unregistered or its names
 drift, reconcile against `scripts/contract/agent-mcp.schema.json` (provider
 `chainbench`) and confirm §3.2/§4.4 prerequisites are built. The Evaluator
 detects the mismatch before running so it doesn't leak processes.

@@ -178,17 +178,19 @@ bash: git commit -m "{ticket_id}: add reproduction test (red)"
 states.IMPLEMENTATION.reproduction_commit = bash: git rev-parse HEAD
 ```
 
-**tier == "e2e"** — the oracle is a chainbench `.sh` in the *chainbench* repo
-(`reproduction.json.chainbench_test_file`), NOT in this branch. There is nothing to
-commit here. Record the base for the Evaluator's RED re-confirm and move on:
+**tier == "e2e" or "e2e_go"** — the oracle lives in the *chainbench* repo, NOT in this
+branch: for `e2e` the two DSL cases `{cases_dir}/{setup_case}` and `{cases_dir}/{symptom_case}`
+(under `tests/tc/go-stablenet/repro/<slug>/`), for `e2e_go` the gated Go test `{test_file}`
+under chainbench `tests/e2e/`. There is nothing to commit here. Record the base for the
+Evaluator's RED re-confirm and move on:
 ```
 states.IMPLEMENTATION.reproduction_commit = bash: git -C {repo_root} merge-base main HEAD
 ```
-Never touch the chainbench repo or the `.sh` oracle.
+Never touch the chainbench repo or its oracle files.
 
 INVARIANT (reproduce-first): the reproduction test is the **acceptance oracle**.
-Do NOT edit, weaken, or delete it in any step (the Go `{test_file}` for simulation, or the
-chainbench `.sh` for e2e) — you make it pass by fixing *production code*, never by changing
+Do NOT edit, weaken, or delete it in any step (the Go `{test_file}` for simulation, the
+chainbench DSL cases for e2e, or the chainbench Go e2e test for e2e_go) — you make it pass by fixing *production code*, never by changing
 the test. (Editing the oracle to go green is a false GREEN and the Evaluator will reject it.)
 
 ---

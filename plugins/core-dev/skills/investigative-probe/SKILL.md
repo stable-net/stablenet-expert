@@ -2,6 +2,9 @@
 name: investigative-probe
 description: "정적 분석으로 후보가 갈릴 때 런타임 관찰로 판별하는 조사 기법. 증상 시나리오를 구동하는 버리는(throwaway) 계측 테스트를 작성·실행해 각 후보 지점의 실제 값을 본다. 재현 테스트(reproduce-first, 정답 오라클)와 다름 — 이건 *조사 도구*라 관찰 후 원복한다. 사람이 'print 박고 돌려보는' 단계를 더 빠르게."
 type: skill
+metadata:
+  layer: guideline
+  stage: understand
 ---
 
 # Investigative Probe (정적으로 안 갈리면 런타임으로 본다)
@@ -64,17 +67,26 @@ type: skill
   diagnosis loop**가 이 변종의 운영 절차다:
   1. 후보 지점 P에 임시 로그 라인(`log.Info/Warn` 또는 stderr `fmt.Fprintf`) 추가 — **관찰만,
      프로덕션 로직/동작 불변**.
-  2. 활성 팩 `verification.build.binary_cmd` 로 재빌드(하드코딩 말 것; 예: go-stablenet `make gstable`) →
-     `chainbench_restart({binary_path, project_root})`로 **같은 네트워크에 새 바이너리만 스왑**
-     (매 iter마다 init 새로 하지 말 것 — 느림).
-  3. **재현 테스트만 1회 재실행**(`chainbench_test_run repro/<...>`). 3×반복·회귀·parent 재빌드는
-     여기서 하지 않는다(그건 evaluator의 최종 확인이지 진단이 아님). 1회면 계측 로그가 나온다.
-  4. `chainbench_log_search` / `log_timeline` / `failure_context` / `node_rpc` / `txpool_inspect`
-     로 계측 라인의 **실제 값**을 읽는다.
+  2. 활성 팩 `verification.build.binary_cmd` 로 재빌드(하드코딩 말 것; 예: go-stablenet `make gstable`).
+     도구 이름은 `mcp__plugin_core-dev_chainbench__<name>`이다. 케이스는 `reproduction.json`의
+     `cases_dir`/`setup_case`/`symptom_case`(DSL JSON 두 개)이고, `spec`·`specs`에는 파일 **내용**(JSON 문자열)을 넘긴다.
+     - **첫 iter — 한 번만 망을 띄운다**: `chainbench_run{specs:[<setup JSON>, <symptom JSON>], suite:true,
+       baseDir:{cases_dir}, dataDir:{workspace_dir}/chain, binary:{build}, keepUp:true}`.
+     - **다음 iter — 바이너리만 바꾼다**: 노드마다 `chainbench_node_swap{workspaceDir:{workspace_dir}/chain,
+       index:i, binary:{build}}` (매 iter 새로 띄우지 말 것 — 느림).
+     - **예외**: 증상이 *새 genesis에서 시작해야* 드러나면 attach하지 말고 첫 iter처럼 다시 띄운다.
+       attach는 이미 블록이 쌓인 망에서 돌아 그 증상을 재현하지 못한다.
+  3. **증상 케이스만 1회 재실행**: `chainbench_run{spec:<symptom JSON>, dataDir:{workspace_dir}/chain, attach:true}`
+     (첫 iter는 2의 실행이 곧 이 실행이다). 3×반복·회귀·parent 재빌드는 여기서 하지 않는다(그건
+     evaluator의 최종 확인이지 진단이 아님). 1회면 계측 로그가 나온다. 실패한 케이스가 있으면
+     `chainbench_run`은 도구 오류로 돌아온다 — 오류 본문의 케이스별 `{seq} {id} {status}` 줄을 읽는다.
+  4. `chainbench_log{workspaceDir, pattern, node}` / `chainbench_log_timeline` / `chainbench_node_rpc` /
+     `chainbench_txpool{rpc}` 로 계측 라인의 **실제 값**을 읽는다.
   5. 예측값이 실제로 나오는 후보 = 확정, 나머지는 **관찰로 반증**. 안 갈리면 값 생애주기를 한 hop
      더 깊이 계측하고 2로.
   6. **원복**: `git -C {repo_root} checkout -- <files>` 로 계측 제거 — **절대 fix 브랜치/PR에 남기지
-     말 것**(Implementer는 깨끗한 트리에서 시작). 재현 오라클 `.sh`는 유지. 끝나면 `chainbench_stop`.
+     말 것**(Implementer는 깨끗한 트리에서 시작). 재현 DSL 케이스(`cases_dir`)는 유지. 끝나면
+     `chainbench_stop{workspaceDir:{workspace_dir}/chain}`.
   7. 관찰값을 `analysis.md`의 `## Root cause`(broken edge `file:line` + 관측 로그 한 줄)와
      `affected_sites`(관찰이 드러낸 sibling 경로 포함)에 **증거로** 남긴다.
 

@@ -1,7 +1,11 @@
 ---
 name: pr-sanitize
-description: "PR body / commit body sensitive-information scrubber. Loads packages/sensitive-guard/patterns.json, applies regex + entropy detectors, and produces sanitized text before publishing to GitHub or Jira."
+description: "Scrubs sensitive values from text before it is published: PR titles and bodies, squash commit bodies, PR review replies and Jira comments. Runs a deterministic scanner over packages/sensitive-guard/patterns.json and returns sanitized text or a block. Use right before any gh or Jira call that publishes text."
 type: skill
+metadata:
+  layer: step
+  stage: verify
+  weight: sanity
 ---
 
 # PR Sanitize
@@ -12,6 +16,10 @@ body, Jira comment) before it leaves the local machine.
 This skill exists because Phase 1's sensitive-filter MCP servers protect
 *incoming* data (Jira → LLM, code → LLM). Phase 7 needs the same protection
 on *outgoing* data (LLM → GitHub, LLM → Jira).
+
+The scan is done by a script, not by reading the patterns and matching by hand. The same
+text must get the same verdict every time, and entropy scoring cannot be done reliably
+by eye.
 
 ---
 
@@ -43,73 +51,31 @@ on *outgoing* data (LLM → GitHub, LLM → Jira).
 
 ## 3. Procedure
 
-### 3.1 Locate patterns.json
+`pr-sanitize.scan(text, context)` in the agent and command documents means these steps.
 
-```
-candidates = [
-  os.environ.get("PATTERNS_PATH"),
-  "<plugin_root>/patterns.json",                                # bundled copy — present in marketplace installs (packages/ is dev-only)
-  "<repo_root>/packages/sensitive-guard/patterns.json",         # dev source-tree copy
-  "<plugin_root>/../../packages/sensitive-guard/patterns.json",
-]
-patterns_path = first existing candidate
-if patterns_path is null:
-  return { ok: false, scan_result: "BLOCKED",
-           blocked_patterns: ["patterns_file_missing"],
-           text: "" }
-```
+- [ ] **1. Write the text to a file.** Use `{workspace_dir}/logs/sanitize-{context}.txt`, or a
+  file under `$TMPDIR` when there is no workspace. Passing the text through a file keeps
+  quoting and newlines intact; do not pipe it through `echo`.
+- [ ] **2. Run the scanner.** Requires `python3` 3.11 or later and nothing else (standard
+  library only).
 
-This mirrors the fail-safe in the Go and TS filter engines: when the policy
-file is unavailable, we do NOT publish.
+  ```bash
+  python3 ${CLAUDE_PLUGIN_ROOT}/scripts/pr_sanitize.py \
+    --context {context} --input {file} [--log-dir {workspace_dir}/logs]
+  ```
 
-### 3.2 Run the scan
+  stdout is the JSON in section 2. Exit code 0 means publishable (CLEAN or REDACTED),
+  1 means BLOCKED, 2 means the input file could not be read: fix the path and run again.
+- [ ] **3. Publish only the returned `text`.** Never the original, and never text you edited
+  after the scan. If you change the text, go back to step 1.
+- [ ] **4. Delete the input file** once the call that publishes it has returned.
 
-```
-patterns = load patterns.json
-```
-
-For each pattern:
-
-- `type: regex` (default): apply `regex` against `text`, collect (start, end, pattern_id).
-- `type: entropy`: tokenize `text` on whitespace + delimiters, exclude tokens
-  matching `exclude_patterns`, and report tokens of length in
-  `[min_length, max_length]` whose Shannon entropy ≥ `threshold`.
-
-### 3.3 Classify
-
-```
-blocking = matches whose action == "block"
-redacting = matches whose action == "redact"
-warning   = matches whose action == "warn"
-
-if blocking is non-empty:
-  scan_result = "BLOCKED"
-  text = ""       # never return the original on block
-  blocked_patterns = unique(blocking[].pattern_id)
-elif redacting is non-empty:
-  scan_result = "REDACTED"
-  text = original text with each redacting range replaced by
-         "[REDACTED:{pattern_id}]" (outer-wins on overlap)
-  redacted_patterns = unique(redacting[].pattern_id)
-else:
-  scan_result = "CLEAN"
-  text = original text
-
-warnings = [ "warn:" + p for p in unique(warning[].pattern_id) ]
-ok = (scan_result != "BLOCKED")
-```
-
-### 3.4 Logging
-
-Write one line to `{workspace_dir}/logs/pr-sanitize.log` if workspace_dir
-is in scope:
-
-```
-{ISO ts} ctx={context} result={scan_result} redacted={N} blocked={N}
-  patterns_redacted={ids} patterns_blocked={ids}
-```
-
-Never log the raw matched values.
+The scanner finds the policy file in this order: `--patterns`, the `PATTERNS_PATH`
+environment variable, `${CLAUDE_PLUGIN_ROOT}/patterns.json` (the copy bundled with
+marketplace installs), then `packages/sensitive-guard/patterns.json` in the source tree.
+With `--log-dir` it appends one line per scan to `pr-sanitize.log`, naming pattern ids and
+counts only, never matched values. Overlapping redactions are merged so that no fragment
+of a value survives; the outermost range keeps its pattern id.
 
 ---
 
@@ -130,6 +96,8 @@ cycle) must:
      so the redaction markers don't leak into git history.
    - Falling back to publishing the sanitized text only when the user
      confirms.
+4. If the script cannot run at all (no `python3`, script missing), treat it as BLOCKED
+   with reason `scanner_unavailable`. Do not fall back to scanning by hand.
 
 ---
 
@@ -141,8 +109,9 @@ cycle) must:
 | patterns.json malformed | BLOCKED with `patterns_file_invalid`. |
 | One regex fails to compile | Skip that pattern, add `warn:regex_compile_failed:{id}`, continue. |
 | `text` empty | CLEAN, empty text, no warnings. |
-| `text` larger than 1 MiB | BLOCKED with `payload_too_large`. |
+| `text` larger than `config.max_scan_size_bytes` (1 MiB) | BLOCKED with `payload_too_large`. |
 
 The pattern coverage and replacement format must match Phase 2's TypeScript
 filter and Phase 3's Go filter. Drift between the three is a bug — fix
 `packages/sensitive-guard/patterns.json` rather than tuning this skill.
+The scanner's behavior is pinned by `scripts/tests/test_pr_sanitize.py`.

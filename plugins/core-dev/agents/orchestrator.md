@@ -230,7 +230,7 @@ When the Evaluator reports all stages green:
    Otherwise:
    Load the `jira-via-atlassian` skill first — it carries the cloudId resolution and the
    three-tier transition matching these two calls depend on.
-   mcp__plugin_atlassian_atlassian__addCommentToJiraIssue(
+   mcp__plugin_atlassian_atlassian__addOrEditJiraIssueComment(
      cloudId, ticket_id, "PR created: {pr_url}")
    transition ticket_id to "In Review"  (skill §3: match name -> status -> category)
 
@@ -278,7 +278,7 @@ Orchestrator updates the existing PR rather than creating a new one:
    bash: gh pr edit {pr_number} --add-reviewer "<reviewer_login>"   (per reviewer)
 
 5. Jira note (best-effort):
-   addCommentToJiraIssue(cloudId, ticket_id, "Review feedback addressed in {commit_range}")
+   addOrEditJiraIssueComment(cloudId, ticket_id, "Review feedback addressed in {commit_range}")
 
 6. State stays at COMPLETION (the PR remains the COMPLETION artifact).
    Do NOT regress to ANALYSIS or set COMPLETED — wait for either another
@@ -312,7 +312,8 @@ advances it to `"completed"` is `/core-dev:merge`.
          continue the loop.
        else:
          # escalation pass already failed → finalize gracefully (no prompt)
-         state-machine.transition(workspace_dir, current_state, "BLOCKED")
+         state-machine.transition(workspace_dir, current_state, "BLOCKED",
+           reason="max_eval_cycles ({max_cycles}) exceeded after escalation")
          write {workspace}/BLOCKED-summary.md:
            - failure_summary (total, by_state, by_type)
            - recurring_patterns (if any)
@@ -321,7 +322,8 @@ advances it to `"completed"` is `/core-dev:merge`.
          return that summary and STOP gracefully (no user prompt).
      else:
        # interactive (halt)
-       state-machine.transition(workspace_dir, current_state, "BLOCKED")
+       state-machine.transition(workspace_dir, current_state, "BLOCKED",
+         reason="max_eval_cycles ({max_cycles}) exceeded")
        report:
          title: "BLOCKED: max_eval_cycles ({max_cycles}) exceeded"
          body:
@@ -371,7 +373,7 @@ Differences from "full":
   directly to a terminal handler:
 
   ```
-  1. Post review-report.md as a Jira comment via addCommentToJiraIssue
+  1. Post review-report.md as a Jira comment via addOrEditJiraIssueComment
      (truncate to <= 30k chars; attach the file path otherwise).
   2. transition ticket_id to "Done" (jira-via-atlassian §3) if the project's workflow has
      a single "review delivered" state. If unsure, leave the status as-is.

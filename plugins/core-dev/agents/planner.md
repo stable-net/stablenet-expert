@@ -118,7 +118,8 @@ record in analysis.md "Retrieval backend" line: health.status + health.backends
       reason = health.backends.ckv.reason (or .ckg.error) — typically
                "ckv not ready" (embedder/Ollama down or index not built).
       write analysis.md "Retrieval backend: NOT SERVICEABLE — {status}: {reason}".
-      state-machine.transition(workspace_dir, current_state, "BLOCKED")
+      state-machine.transition(workspace_dir, current_state, "BLOCKED",
+        reason="retrieval backend not serviceable: {reason}")
       explain to user: stablenet-knowledge is not serviceable ({reason}); semantic retrieval is
         required for a trustworthy design. Wait for ckv to come up (start Ollama +
         bge-m3 / finish the index build) or provision it, then re-run. Do NOT
@@ -673,7 +674,8 @@ if issues found:
          concerns: {1-line list} — deferred to EVALUATION."
       proceed to §5.4 Transition (DESIGN → IMPLEMENTATION). Do NOT block.
     else:
-      state-machine.transition(workspace_dir, current_state, "BLOCKED")
+      state-machine.transition(workspace_dir, current_state, "BLOCKED",
+        reason="max_design_revisions reached")
       explain to user: too many design revisions, manual review needed
       STOP
   write design-v{revision+1}.md with corrections
@@ -900,7 +902,7 @@ The Orchestrator's "release" branch runs full-suite EVALUATION next.
 ## 9. Tool & safety policies
 
 - All stablenet-knowledge / Jira calls are read-only from the Planner's perspective. Never
-  call addCommentToJiraIssue / transitionJiraIssue / editJiraIssue from
+  call addOrEditJiraIssueComment / transitionJiraIssue / editJiraIssue from
   here — that is the Orchestrator's job.
 - Never invoke shell commands that modify the working tree (git checkout,
   git reset, git stash). The Planner's tools are read-only on the repo.
